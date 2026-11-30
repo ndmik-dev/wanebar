@@ -1,13 +1,8 @@
 import AppKit
+import WaneCore
 
-/// The menu bar glyph (SPEC §6.1): three vertical bars, Claude · Codex · Gemini.
+/// The menu bar glyph (SPEC §6.1): three vertical bars, Claude · Codex · Gemini, as a template image.
 enum GaugeGlyph {
-    struct Bar: Equatable {
-        /// Remaining fraction of the provider's tightest window; nil = no reading.
-        var level: Double?
-        var stale = false
-    }
-
     static let size = NSSize(width: 18, height: 16)
     private static let barWidth: CGFloat = 4
     private static let barXs: [CGFloat] = [1, 7, 13]
@@ -15,10 +10,10 @@ enum GaugeGlyph {
     private static let radius: CGFloat = 1.6
     private static let trackAlpha: CGFloat = 0.28
 
-    static func image(_ bars: [Bar]) -> NSImage {
+    static func image(_ bars: [GaugeBar]) -> NSImage {
         let image = NSImage(size: size, flipped: false) { _ in
             for (index, x) in barXs.enumerated() {
-                draw(index < bars.count ? bars[index] : Bar(level: nil), x: x)
+                draw(index < bars.count ? bars[index] : GaugeBar(level: nil), x: x)
             }
             return true
         }
@@ -26,8 +21,9 @@ enum GaugeGlyph {
         return image
     }
 
-    private static func draw(_ bar: Bar, x: CGFloat) {
+    private static func draw(_ bar: GaugeBar, x: CGFloat) {
         guard let level = bar.level else {
+            // Unknown: a stub, so it never looks like an empty (0%) track.
             NSColor.black.withAlphaComponent(trackAlpha).setFill()
             NSBezierPath(roundedRect: NSRect(x: x, y: bottom, width: barWidth, height: 1.5),
                          xRadius: 0.75, yRadius: 0.75).fill()

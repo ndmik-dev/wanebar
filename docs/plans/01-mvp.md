@@ -157,20 +157,28 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 9 — Menu bar glyph
 
-- [ ] `GaugeGlyph.image(levels: [Double?])` → template `NSImage` per SPEC
-  §6.1; `MenuBarLabel` logic (number or not, which number, accessibility
+- [x] `GaugeGlyph.image(_: [GaugeBar])` → template `NSImage` per SPEC
+  §6.1; `MenuBarModel` logic (number or not, which number, accessibility
   label) in `WaneCore`.
-- [ ] Tests for label logic; render the glyph for 1.0/0.5/0.0/nil into PNGs
-  under `/tmp/wane-glyph` and look at them.
+- [x] Tests for label logic; render the glyph for 1.0/0.5/0.0/nil into PNGs
+  under `/tmp/wane-glyph` and look at them. (Done in the Task 1 spike:
+  1×/2× renders show full, half, empty track, stale and the unknown stub
+  as distinct.)
 
 ### Task 10 — Popover
 
-- [ ] SwiftUI views per SPEC §6.2 and the mockup, light and dark, compact
+- [x] SwiftUI views per SPEC §6.2 and the mockup, light and dark, compact
   mode, all states. Gear menu, ⌘R, ⌘, and ⌘Q.
-- [ ] `WANE_SAMPLE=1` starts the app with the mockup's sample data and
+- [x] `WANE_SAMPLE=1` starts the app with the mockup's sample data and
   no providers, cycling through the states with ⌘1…⌘4 (normal, low,
   stale/error, empty). Capture light and dark with `screencapture` by hand,
   compare with the mockup side by side, fix differences.
+
+  `screencapture` returns black here (no Screen Recording permission for
+  the terminal), so `WANE_SAMPLE=1 WANE_RENDER=<dir>` renders every scene
+  offscreen with `ImageRenderer` instead (footer controls render as
+  placeholders there). Fixed after comparing: the pace tick made weekly
+  bars thicker; the empty state had no text.
 
 **Codex review gate 2** (Tasks 8–10), including the captures.
 

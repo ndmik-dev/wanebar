@@ -115,6 +115,12 @@ public final class UsageStore {
         save()
     }
 
+    /// Replaces all state with sample data (the app's `WANE_SAMPLE=1` mode); nothing is saved.
+    public func loadSample(_ states: [Provider: ProviderState], paused: Set<Provider>) {
+        self.states = states
+        self.paused = paused
+    }
+
     /// Older than twice the interval, and at least 15 minutes (SPEC §4).
     public func isStale(_ provider: Provider) -> Bool {
         guard let fetched = states[provider]?.lastGood?.fetchedAt else { return false }
