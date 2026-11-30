@@ -149,11 +149,12 @@ private func soon(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(s
     }
 
     @Test func terminateAllStopsEveryChild() async throws {
-        let children = try (0..<3).map { _ in try ChildProcess.launch(spec(try fakeExecutable("sleep 30\n"))) }
-        #expect(Set(ChildRegistry.shared.livePIDs).isSuperset(of: children.map(\.pid)))
-        await ChildRegistry.shared.terminateAll(grace: 0.3)
+        let registry = ChildRegistry()
+        let children = try (0..<3).map { _ in try ChildProcess.launch(spec(try fakeExecutable("sleep 30\n")), registry: registry) }
+        #expect(Set(registry.livePIDs) == Set(children.map(\.pid)))
+        await registry.terminateAll(grace: 0.3)
         for child in children { #expect(await groupIsGone(child.processGroup)) }
-        #expect(ChildRegistry.shared.livePIDs.isEmpty)
+        #expect(registry.livePIDs.isEmpty)
     }
 
     @Test func missingExecutable() {

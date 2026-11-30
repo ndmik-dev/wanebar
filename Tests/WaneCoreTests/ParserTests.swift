@@ -170,7 +170,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
     @Test func fixtureGivesGeminiWindowsOnly() throws {
         let reading = try AntigravityParser.usage(fixture("agy-usage.json"), exitCode: 0, stderr: "", now: now).get()
         #expect(reading.plan == "Antigravity")
-        #expect(reading.windows.count == 2)
+        #expect(reading.windows.map(\.kind) == [.session, .weekly])
         let week = try #require(reading.windows.first { $0.kind == .weekly })
         #expect(week.remaining == 0.1364)
         #expect(week.resetsAt == ISO8601DateFormatter().date(from: "2026-12-03T10:29:30Z"))

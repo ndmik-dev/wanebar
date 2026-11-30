@@ -126,9 +126,23 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 7 — `wane` CLI
 
-- [ ] Text and `--json` output per SPEC §8, exit codes.
-- [ ] Live smoke run on this Mac (the only step allowed to start the real
+- [x] Text and `--json` output per SPEC §8, exit codes.
+- [x] Live smoke run on this Mac (the only step allowed to start the real
   CLIs): all three providers answer; record the output in the task notes.
+
+  2026-11-30, 2.3 s wall time, exit 0, no `claude -p`, `app-server --stdio`
+  or `antigravity -p` process left afterwards:
+
+      Claude  5h    86%  resets in 4h 25m
+      Claude  Week  89%  resets Sun 8:00 am · under pace
+      Codex   5h    51%  resets in 4h 31m
+      Codex   Week  38%  runs out ~Wed 7:10 pm at this pace · resets Fri
+      Gemini  5h    89%  resets in 3m
+      Gemini  Week  13%  runs out ~Tue 3:35 pm at this pace · resets Thu
+
+  Found on the way: windows are now sorted session → weekly (Antigravity
+  sends weekly first), and day-and-time resets round to the minute
+  (Claude sends 05:59:59.56).
 
 **Codex review gate 1** (Tasks 1–7).
 

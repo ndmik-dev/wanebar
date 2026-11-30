@@ -17,7 +17,8 @@ public struct TextStyle: Sendable {
         let seconds = date.timeIntervalSince(now)
         if seconds <= 0 { return "Resetting…" }
         if seconds < 24 * 3600 { return "Resets in \(Self.duration(seconds))" }
-        return "Resets \(dayTime(date))"
+        // Reset times arrive with sub-second jitter (05:59:59.56); show the minute they mean.
+        return "Resets \(dayTime(Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded() * 60)))"
     }
 
     /// "1h 48m", "3h 06m", "13m"; minutes round up so it never reads 0m before the reset.

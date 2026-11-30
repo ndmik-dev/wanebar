@@ -61,6 +61,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         let sunday = Date(timeIntervalSince1970: 1_796_544_000)
         #expect(style.resets(at: sunday, now: now) == "Resets Sun 8:00 am")
         #expect(style.resets(at: sunday.addingTimeInterval(14 * 3600 + 20 * 60), now: now) == "Resets Sun 10:20 pm")
+        #expect(style.resets(at: sunday.addingTimeInterval(-0.44), now: now) == "Resets Sun 8:00 am")
     }
 
     @Test func resetsPastOrUnknown() {

@@ -37,6 +37,7 @@ public final class ChildProcess: @unchecked Sendable {
     public let pid: pid_t
     public var processGroup: pid_t { pid }
     public let workingDirectory: URL
+    private let registry: ChildRegistry
 
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "wane.child")
@@ -59,7 +60,7 @@ public final class ChildProcess: @unchecked Sendable {
     private var waiterSerial = 0
     private var terminated = false
 
-    public static func launch(_ spec: ProcessSpec) throws -> ChildProcess {
+    public static func launch(_ spec: ProcessSpec, registry: ChildRegistry = .shared) throws -> ChildProcess {
         guard FileManager.default.isExecutableFile(atPath: spec.executable.path) else { throw SpawnError.notExecutable }
         let cwd = FileManager.default.temporaryDirectory.appendingPathComponent("wane-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: false)
@@ -103,13 +104,15 @@ public final class ChildProcess: @unchecked Sendable {
             // Writing to a child that already exited must return EPIPE, not kill the app.
             _ = fcntl(stdinPipe[1], F_SETNOSIGPIPE, 1)
         }
-        let child = ChildProcess(pid: pid, stdin: stdinPipe[1], stdout: stdoutPipe[0], stderr: stderrPipe[0], cwd: cwd)
-        ChildRegistry.shared.add(child)
+        let child = ChildProcess(pid: pid, stdin: stdinPipe[1], stdout: stdoutPipe[0], stderr: stderrPipe[0], cwd: cwd,
+                                 registry: registry)
+        registry.add(child)
         return child
     }
 
-    private init(pid: pid_t, stdin: Int32, stdout: Int32, stderr: Int32, cwd: URL) {
+    private init(pid: pid_t, stdin: Int32, stdout: Int32, stderr: Int32, cwd: URL, registry: ChildRegistry) {
         self.pid = pid
+        self.registry = registry
         self.stdinFD = stdin
         self.workingDirectory = cwd
         for fd in [stdout, stderr] { _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) }
@@ -319,7 +322,7 @@ public final class ChildProcess: @unchecked Sendable {
         stdoutSource?.cancel()
         stderrSource?.cancel()
         try? FileManager.default.removeItem(at: workingDirectory)
-        ChildRegistry.shared.remove(self)
+        registry.remove(self)
     }
 }
 
@@ -340,6 +343,7 @@ private final class OnceBox: @unchecked Sendable {
 /// Every live child, so quitting can stop them all (SPEC §4).
 public final class ChildRegistry: @unchecked Sendable {
     public static let shared = ChildRegistry()
+    public init() {}
     private let lock = NSLock()
     private var children: [pid_t: ChildProcess] = [:]
 

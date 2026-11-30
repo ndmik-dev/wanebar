@@ -73,7 +73,11 @@ public struct Reading: Codable, Sendable, Equatable {
     public init(provider: Provider, plan: String?, windows: [Window], fetchedAt: Date) {
         self.provider = provider
         self.plan = plan
-        self.windows = windows
+        // Session first, then weekly, then anything else, whatever order the CLI used.
+        let order: [WindowKind: Int] = [.session: 0, .weekly: 1, .other: 2]
+        self.windows = windows.enumerated()
+            .sorted { (order[$0.element.kind]!, $0.offset) < (order[$1.element.kind]!, $1.offset) }
+            .map(\.element)
         self.fetchedAt = fetchedAt
     }
 
