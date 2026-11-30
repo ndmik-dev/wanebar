@@ -220,9 +220,11 @@ to judge; this also covers the first minutes after a reset). Otherwise:
 
 - `delta >= 0` → "under pace".
 - `-0.10 < delta < 0` → "slightly ahead of pace".
-- `delta <= -0.10` → run-out estimate: `rate = (1 - remaining) / (elapsed × duration)`,
-  `runOut = now + remaining / rate`. If `runOut < resetsAt` → "Runs out ~<when>
-  at this pace · resets <day>", else "ahead of pace".
+- `delta <= -0.10` → "Runs out ~<when> at this pace · resets <day>", with
+  `rate = (1 - remaining) / (elapsed × duration)` and
+  `runOut = now + remaining / rate`, rounded to 5 minutes. At a constant rate
+  the window lasts exactly when `remaining >= 1 - elapsed`, so any negative
+  delta runs out before the reset; there is no separate "ahead" case.
 The pace tick on a bar sits at `even`. Pace is shown for weekly windows in
 the full popover; session windows show only "Resets in …".
 

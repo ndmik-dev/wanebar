@@ -92,9 +92,9 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 4 — Pace
 
-- [ ] `Pace.evaluate(window, now)` → `under | slightlyAhead | runsOut(Date) |
-  ahead | none`, plus `even` for the tick, per SPEC §5.1.
-- [ ] Tests: Review focus 3, and the three mockup cases (Claude 94% under,
+- [x] `Pace.evaluate(window, now)` → `under | slightlyAhead | runsOut(Date) |
+  none` (no `ahead`: see SPEC §5.1), plus `even` for the tick, per SPEC §5.1.
+- [x] Tests: Review focus 3, and the three mockup cases (Claude 94% under,
   Codex 58% slightly ahead, Gemini 18% runs out before reset).
 
 ### Task 5 — Process runner
