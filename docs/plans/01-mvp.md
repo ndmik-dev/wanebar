@@ -99,7 +99,7 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 5 — Process runner
 
-- [ ] `ProcessRunner`: spawns in a new process group with the exact
+- [x] `ChildProcess` (the runner): spawns in a new process group with the exact
   environment and an empty temporary cwd (SPEC §1.3, §3.1). An interactive
   session API: `send(line)`, `next() async -> line` (stdout, one JSON
   object per line, 1 MB per line cap), so providers can wait for a reply
@@ -107,7 +107,7 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
   Antigravity (stdout capped at 4 MB). Stderr is drained concurrently and
   discarded except for a 16 KB tail used only for error matching.
   Terminate = SIGTERM to the group, SIGKILL after 2 s, then `waitpid`.
-- [ ] Tests with fake scripts for each case in Review focus 1, plus: a
+- [x] Tests with fake scripts for each case in Review focus 1, plus: a
   script that floods stderr while the reply is on stdout; a script whose
   own child keeps the pipe open after it exits; an interactive fake that
   answers only after receiving the previous request; `terminateAll()`
