@@ -1,0 +1,131 @@
+import Foundation
+
+public enum Provider: String, CaseIterable, Codable, Sendable {
+    case claude, codex, gemini
+
+    public var name: String {
+        switch self {
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .gemini: "Gemini"
+        }
+    }
+
+    /// The CLI Wane asks, as used in messages ("<CLI> not found.").
+    public var cliName: String {
+        switch self {
+        case .claude: "the Claude CLI"
+        case .codex: "the Codex CLI"
+        case .gemini: "the Antigravity CLI"
+        }
+    }
+}
+
+public enum WindowKind: String, Codable, Sendable {
+    case session, weekly, other
+}
+
+public struct Window: Codable, Sendable, Equatable {
+    public var kind: WindowKind
+    /// Fraction left, 0…1.
+    public var remaining: Double
+    public var resetsAt: Date?
+    public var duration: TimeInterval?
+
+    public init(kind: WindowKind, remaining: Double, resetsAt: Date?, duration: TimeInterval?) {
+        self.kind = kind
+        self.remaining = Window.remaining(fraction: remaining)
+        self.resetsAt = resetsAt
+        self.duration = duration
+    }
+
+    /// `(100 - used) / 100`, clamped and rounded to 4 decimals, so 80% used is exactly 0.2 left.
+    public static func remaining(fromUsedPercent used: Double) -> Double {
+        rounded4((100 - min(max(used, 0), 100)) / 100)
+    }
+
+    public static func remaining(fraction: Double) -> Double {
+        rounded4(min(max(fraction, 0), 1))
+    }
+
+    private static func rounded4(_ value: Double) -> Double {
+        (value * 10_000).rounded() / 10_000
+    }
+
+    /// Stable across readings: `provider/kind/durationMinutes` (SPEC §2).
+    public func identity(_ provider: Provider) -> String {
+        let minutes = duration.map { String(Int(($0 / 60).rounded())) } ?? "unknown"
+        return "\(provider.rawValue)/\(kind.rawValue)/\(minutes)"
+    }
+
+    /// `resetsAt` rounded to the nearest minute: Claude's value jitters by fractions of a second.
+    public var cycle: Int? {
+        resetsAt.map { Int(($0.timeIntervalSince1970 / 60).rounded()) }
+    }
+}
+
+public struct Reading: Codable, Sendable, Equatable {
+    public var provider: Provider
+    public var plan: String?
+    public var windows: [Window]
+    public var fetchedAt: Date
+
+    public init(provider: Provider, plan: String?, windows: [Window], fetchedAt: Date) {
+        self.provider = provider
+        self.plan = plan
+        self.windows = windows
+        self.fetchedAt = fetchedAt
+    }
+
+    /// The window with the least left.
+    public var tightest: Window? {
+        windows.min { $0.remaining < $1.remaining }
+    }
+}
+
+public enum FetchError: String, Codable, Error, Sendable, Equatable {
+    case notInstalled, signedOut, timedOut, exited, malformed, noWindows
+    case slashCommandsDisabled, guardTripped
+
+    /// Fixed message per code (SPEC §6.2); raw CLI output never reaches the UI.
+    public func message(for provider: Provider) -> String {
+        let cli = provider.cliName.prefix(1).uppercased() + provider.cliName.dropFirst()
+        switch self {
+        case .notInstalled: return "\(cli) not found."
+        case .signedOut:
+            let place = provider == .gemini ? "T3 Code" : provider.cliName
+            return "Signed out of \(provider.cliName). Sign in again from \(place)."
+        case .timedOut: return "\(cli) did not answer in time."
+        case .exited: return "\(cli) returned an error."
+        case .malformed: return "\(cli) returned something Wane cannot read."
+        case .noWindows: return "\(cli) reported no limits."
+        case .slashCommandsDisabled:
+            return "Slash commands are off in Antigravity settings, so /usage would reach the model. Not asking."
+        case .guardTripped:
+            return "Paused: \(provider.cliName) reported model usage for a quota check. Turn it back on in Settings."
+        }
+    }
+
+    /// Errors that stop further calls until the owner acts.
+    public var pausesProvider: Bool { self == .guardTripped }
+}
+
+public enum Level: Sendable, Equatable {
+    case normal, low, critical
+
+    public init(remaining: Double) {
+        if Threshold.isAtOrBelow(remaining, Threshold.critical) { self = .critical }
+        else if Threshold.isAtOrBelow(remaining, Threshold.low) { self = .low }
+        else { self = .normal }
+    }
+}
+
+public enum Threshold {
+    public static let low = 0.20
+    public static let critical = 0.05
+    static let epsilon = 1e-6
+
+    public static func isAtOrBelow(_ remaining: Double, _ threshold: Double) -> Bool {
+        remaining <= threshold + epsilon
+    }
+}

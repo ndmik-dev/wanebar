@@ -1,0 +1,95 @@
+import Foundation
+import Testing
+@testable import WaneCore
+
+private let utc = TimeZone(identifier: "UTC")!
+private let style = TextStyle(timeZone: utc)
+// Monday 2026-11-30 12:00 UTC
+private let now = Date(timeIntervalSince1970: 1_796_040_000)
+
+@Suite struct RemainingTests {
+    @Test func usedPercentConvertsExactly() {
+        #expect(Window.remaining(fromUsedPercent: 80) == 0.2)
+        #expect(Window.remaining(fromUsedPercent: 95) == 0.05)
+        #expect(Window.remaining(fromUsedPercent: 0) == 1)
+        #expect(Window.remaining(fromUsedPercent: 140) == 0)
+        #expect(Window.remaining(fromUsedPercent: -3) == 1)
+        #expect(Window.remaining(fromUsedPercent: 33.333) == 0.6667)
+    }
+
+    @Test func fractionIsClamped() {
+        #expect(Window.remaining(fraction: 1.2) == 1)
+        #expect(Window.remaining(fraction: -0.1) == 0)
+        #expect(Window.remaining(fraction: 0.13641457259655) == 0.1364)
+    }
+}
+
+@Suite struct LevelTests {
+    @Test func thresholds() {
+        #expect(Level(remaining: Window.remaining(fromUsedPercent: 80)) == .low)
+        #expect(Level(remaining: Window.remaining(fromUsedPercent: 95)) == .critical)
+        #expect(Level(remaining: 0.21) == .normal)
+        #expect(Level(remaining: 0.0501) == .low)
+        #expect(Level(remaining: 0) == .critical)
+    }
+
+    @Test func atOrBelowUsesEpsilon() {
+        #expect(Threshold.isAtOrBelow(1 - 0.8, 0.2))
+        #expect(!Threshold.isAtOrBelow(0.2001, 0.2))
+    }
+}
+
+@Suite struct TextTests {
+    @Test func percent() {
+        #expect(TextStyle.percent(0.2) == "20%")
+        #expect(TextStyle.percent(1 - 0.8) == "20%")
+        #expect(TextStyle.percent(0.9999) == "99%")
+        #expect(TextStyle.percent(1) == "100%")
+        #expect(TextStyle.percent(0) == "0%")
+        #expect(TextStyle.percent(0.1364) == "13%")
+    }
+
+    @Test func resetsInHoursAndMinutes() {
+        #expect(style.resets(at: now.addingTimeInterval(108 * 60), now: now) == "Resets in 1h 48m")
+        #expect(style.resets(at: now.addingTimeInterval(186 * 60), now: now) == "Resets in 3h 06m")
+        #expect(style.resets(at: now.addingTimeInterval(12 * 60 + 5), now: now) == "Resets in 13m")
+        #expect(style.resets(at: now.addingTimeInterval(20), now: now) == "Resets in 1m")
+    }
+
+    @Test func resetsOnADay() {
+        // Sunday 2026-12-06 08:00 UTC
+        let sunday = Date(timeIntervalSince1970: 1_796_544_000)
+        #expect(style.resets(at: sunday, now: now) == "Resets Sun 8:00 am")
+        #expect(style.resets(at: sunday.addingTimeInterval(14 * 3600 + 20 * 60), now: now) == "Resets Sun 10:20 pm")
+    }
+
+    @Test func resetsPastOrUnknown() {
+        #expect(style.resets(at: now.addingTimeInterval(-5), now: now) == "Resetting…")
+        #expect(style.resets(at: nil, now: now) == nil)
+    }
+
+    @Test func windowLabels() {
+        #expect(TextStyle.label(kind: .session, duration: 5 * 3600) == "5h")
+        #expect(TextStyle.label(kind: .weekly, duration: 7 * 86400) == "Week")
+        #expect(TextStyle.label(kind: .other, duration: 30 * 86400) == "30d")
+        #expect(TextStyle.label(kind: .other, duration: 24 * 3600) == "24h")
+        #expect(TextStyle.label(kind: .other, duration: 90 * 60) == "90m")
+        #expect(TextStyle.label(kind: .other, duration: nil) == "Other")
+    }
+
+    @Test func updatedAndAge() {
+        #expect(TextStyle.updated(now.addingTimeInterval(-30), now: now) == "Updated just now")
+        #expect(TextStyle.updated(now.addingTimeInterval(-125), now: now) == "Updated 2m ago")
+        #expect(TextStyle.updated(now.addingTimeInterval(-3 * 3600), now: now) == "Updated 3h ago")
+        #expect(TextStyle.age(now.addingTimeInterval(-47 * 60), now: now) == "47m old")
+        #expect(TextStyle.age(now.addingTimeInterval(-3 * 3600 - 100), now: now) == "3h old")
+        #expect(TextStyle.age(now.addingTimeInterval(-2 * 86400), now: now) == "2d old")
+    }
+
+    @Test func dayAndTime() {
+        let tuesday = Date(timeIntervalSince1970: 1_796_117_400) // Tue 2026-12-01 09:30 UTC
+        #expect(style.dayTime(tuesday) == "Tue 9:30 am")
+        #expect(style.day(tuesday) == "Tue")
+        #expect(style.longDay(tuesday) == "Tuesday")
+    }
+}

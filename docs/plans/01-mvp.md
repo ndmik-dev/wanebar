@@ -75,9 +75,9 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 2 — Model, levels and text
 
-- [ ] Types from SPEC §2. `Level` from §5.3. Text from §5.2 with an injected
+- [x] Types from SPEC §2. `Level` from §5.3. Text from §5.2 with an injected
   calendar and locale `en_US_POSIX` time style ("8:00 am").
-- [ ] Tests: percent rounding (0.999 → 99%), every "Resets …" form, labels.
+- [x] Tests: percent rounding (0.999 → 99%), every "Resets …" form, labels.
 
 ### Task 3 — Parsers
 
