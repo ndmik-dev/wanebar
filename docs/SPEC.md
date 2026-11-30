@@ -219,7 +219,10 @@ Stdout that is not JSON → `malformed`. No Gemini bucket → `noWindows`.
   2, then 5 min, then at the normal interval.
 - `lastGood` of each provider and the notification ledger (§7) persist in
   `~/Library/Application Support/Wane/state.json`, so the bar is never blank
-  after a relaunch. A corrupt file is ignored and replaced.
+  after a relaunch. A corrupt file is ignored and replaced. The app and the
+  CLI change it only under an exclusive lock on `state.lock` next to it
+  (read, merge, write), so neither loses the other's pauses or ledger keys.
+  Every write drops ledger keys older than 8 days.
 - A reading is **stale** when `now - fetchedAt > max(2 × interval, 15 min)`.
 
 ## 5. Derived values
@@ -323,8 +326,10 @@ Transitions compare a fresh reading with the previous reading of the same
 window (§2 identity), which may come from `state.json`. With no previous
 reading the fresh one is only a baseline: nothing fires.
 
-- Crossing: within one cycle, `remaining` went from above a threshold to at
-  or below it. If one step crosses several (21% → 4%), one notification for
+- Crossing: within one known cycle that has not ended (both readings have
+  the same `resetsAt` minute, and it is still ahead), `remaining` went from
+  above a threshold to at or below it. Windows are matched by identity, and
+  by order when one reading has several windows with the same identity. If one step crosses several (21% → 4%), one notification for
   the lowest; all crossed thresholds are recorded. Title "Gemini weekly at
   18%", body the run-out line if any, else "Resets Thursday."
 - Back: the cycle changed (new `resetsAt` later than the old one), the old

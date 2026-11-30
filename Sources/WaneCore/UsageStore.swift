@@ -31,6 +31,7 @@ public final class UsageStore {
 
     /// Called after each fresh reading with the previous one, for notifications.
     public var onReading: ((_ previous: Reading?, _ current: Reading) -> Void)?
+    @ObservationIgnored private var deliveries: [Task<Void, Never>] = []
 
     private let providers: [Provider: any UsageProvider]
     private let stateStore: StateStore
@@ -122,9 +123,7 @@ public final class UsageStore {
 
     public func resume(_ provider: Provider) {
         paused.remove(provider)
-        var disk = stateStore.load()
-        disk.paused.remove(provider)
-        try? stateStore.save(disk)
+        try? stateStore.update(now: now()) { $0.paused.remove(provider) }
         if states[provider]?.error == .guardTripped {
             states[provider]?.error = nil
             states[provider]?.failures = 0
@@ -140,8 +139,28 @@ public final class UsageStore {
 
     public func markNotified(_ event: NotificationEvent) {
         ledger.record(event, at: now())
-        ledger.prune(now: now())
         save()
+    }
+
+    /// Wires notifications: for each fresh reading, the due events go to `deliver`, and only
+    /// the ones it confirms are recorded in the ledger.
+    public func notifications(thresholds: @escaping @MainActor () -> [Double],
+                              deliver: @escaping @MainActor (NotificationEvent) async -> Bool) {
+        onReading = { [weak self] previous, current in
+            guard let self else { return }
+            for event in self.notificationEvents(previous: previous, current: current, thresholds: thresholds()) {
+                self.deliveries.append(Task { @MainActor [weak self] in
+                    if await deliver(event) { self?.markNotified(event) }
+                })
+            }
+        }
+    }
+
+    /// Waits for notifications handed to `deliver` so far (tests).
+    public func settleNotifications() async {
+        let pending = deliveries
+        deliveries = []
+        for task in pending { await task.value }
     }
 
     /// Replaces all state with sample data (the app's `WANE_SAMPLE=1` mode); nothing is saved.
@@ -161,10 +180,20 @@ public final class UsageStore {
         await ChildRegistry.shared.terminateAll()
     }
 
-    /// Pauses are only ever added here; the file's own pauses (from the CLI) are kept.
+    /// Merges into the file under its lock: pauses are only ever added here, ledger keys from
+    /// either side are kept, and this process's readings replace older ones.
     private func save() {
-        paused.formUnion(stateStore.load().paused)
         let lastGood = states.compactMapValues(\.lastGood)
-        try? stateStore.save(PersistedState(paused: paused, lastGood: lastGood, ledger: ledger))
+        var merged: PersistedState?
+        try? stateStore.update(now: now()) { disk in
+            disk.paused.formUnion(paused)
+            disk.lastGood.merge(lastGood) { old, new in new.fetchedAt >= old.fetchedAt ? new : old }
+            disk.ledger.fired.merge(ledger.fired) { max($0, $1) }
+            merged = disk
+        }
+        if let merged {
+            paused = merged.paused
+            ledger = merged.ledger
+        }
     }
 }

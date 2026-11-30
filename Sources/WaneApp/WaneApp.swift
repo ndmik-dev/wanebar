@@ -34,9 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.model.start()
     }
 
-    /// Stops any running CLI before the app exits (SPEC §1.3).
+    /// Stops any running CLI before the app exits (SPEC §1.3). Always through `terminateAll`, which
+    /// also closes the registry and catches a launch that has not registered yet.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !ChildRegistry.shared.livePIDs.isEmpty else { return .terminateNow }
         Task {
             await ChildRegistry.shared.terminateAll()
             sender.reply(toApplicationShouldTerminate: true)

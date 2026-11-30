@@ -20,9 +20,7 @@ if arguments.first == "--resume" {
     guard arguments.count == 2, let provider = Provider(rawValue: arguments[1]) else {
         FileHandle.standardError.write(Data("\(usage)\n".utf8)); exit(2)
     }
-    var state = store.load()
-    state.paused.remove(provider)
-    try store.save(state)
+    try store.update { $0.paused.remove(provider) }
     print("\(provider.name) resumed.")
     exit(0)
 }
@@ -42,10 +40,8 @@ interrupt.resume()
 let pausedBefore = store.load().paused
 let (snapshot, paused) = await Snapshot.fetch([ClaudeProvider(), CodexProvider(), GeminiProvider()], paused: pausedBefore)
 if paused != pausedBefore {
-    // Reload first: the app may have written readings or its notification ledger meanwhile.
-    var latest = store.load()
-    latest.paused.formUnion(paused)
-    try? store.save(latest)
+    // Under the state lock: the app may be writing readings or its notification ledger.
+    try? store.update { $0.paused.formUnion(paused) }
 }
 if arguments.contains("--json") {
     let encoder = JSONEncoder.waneCLI

@@ -76,16 +76,9 @@ final class AppModel {
                                stateStore: .standard, interval: TimeInterval(minutes * 60))
             let disabled = Set((defaults.stringArray(forKey: "disabledProviders") ?? []).compactMap(Provider.init))
             store.enabled = Set(Provider.allCases).subtracting(disabled)
-            store.onReading = { [weak self] previous, current in self?.notify(previous: previous, current: current) }
-        }
-    }
-
-    private func notify(previous: Reading?, current: Reading) {
-        let events = store.notificationEvents(previous: previous, current: current, thresholds: notifyRule.thresholds)
-        for event in events {
-            Task {
-                if await notifier.deliver(event) { store.markNotified(event) }
-            }
+            let notifier = notifier
+            store.notifications(thresholds: { [weak self] in self?.notifyRule.thresholds ?? [] },
+                                deliver: { await notifier.deliver($0) })
         }
     }
 
@@ -126,9 +119,12 @@ final class AppModel {
 
     /// The login item can change in System Settings; read it again whenever a view shows it.
     func refreshLaunchAtLogin() {
-        launchAtLogin = SMAppService.mainApp.status == .enabled
-        if SMAppService.mainApp.status == .requiresApproval {
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled
+        if status == .requiresApproval {
             launchAtLoginError = "Approve Wane in System Settings → General → Login Items."
+        } else if launchAtLoginError?.hasPrefix("Approve") == true {
+            launchAtLoginError = nil
         }
     }
 
