@@ -17,13 +17,19 @@ are sample data.
    closed or owned by Wane. Stdout and stderr are drained concurrently and
    capped. The whole group is terminated (SIGTERM, then SIGKILL after 2 s) and
    reaped when Wane has its answer, on timeout, and on quit. At most one
-   request per provider is in flight.
+   request per provider is in flight across processes: the app and the
+   `wane` CLI take the same `flock` in
+   `~/Library/Application Support/Wane/locks/` before starting a CLI, and
+   wait for it within their timeout. Once quitting starts, no new child is
+   launched, and launches already under way are stopped too.
 3a. A model turn must never happen by accident. Antigravity gets three guards
    (§3.4): a settings pre-check, a forced setting, and a post-check that
    pauses Gemini if the CLI ever reports a turn or tokens.
 4. Wane writes only inside `~/Library/Application Support/Wane/`, its own
    `UserDefaults`, and the empty per-call working directories of §3.1 under
-   `$TMPDIR`, each removed when its call ends. Outside the CLIs themselves it reads only
+   `$TMPDIR`, each removed when its call ends. (The debug render of
+   `WANE_SAMPLE=1 WANE_RENDER=<dir>` writes only under `/tmp` or `$TMPDIR`
+   and never touches preferences.) Outside the CLIs themselves it reads only
    `~/.t3/tools/antigravity-acp/…/active.json`, the listing of
    `~/.t3/userdata/providers/antigravity/`, and the two Antigravity
    `settings.json` files of §3.4 (only the `disableSlashCommands` key).

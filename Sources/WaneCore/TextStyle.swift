@@ -9,7 +9,8 @@ public struct TextStyle: Sendable {
     }
 
     public static func percent(_ remaining: Double) -> String {
-        "\(Int((remaining * 100 + 1e-6).rounded(.down)))%"
+        let clamped = remaining.isFinite ? min(max(remaining, 0), 1) : 0
+        return "\(Int((clamped * 100 + 1e-6).rounded(.down)))%"
     }
 
     public func resets(at date: Date?, now: Date) -> String? {

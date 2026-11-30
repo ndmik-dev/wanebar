@@ -53,6 +53,12 @@ public final class UsageStore {
 
     /// Asks the providers this reason calls for, concurrently; returns when they have answered.
     public func refresh(_ reason: Reason) async {
+        // The `wane` CLI may have paused a provider since the last look.
+        let pausedOnDisk = stateStore.load().paused
+        if !pausedOnDisk.isSubset(of: paused) {
+            for provider in pausedOnDisk.subtracting(paused) { states[provider, default: ProviderState()].error = .guardTripped }
+            paused.formUnion(pausedOnDisk)
+        }
         let time = now()
         let due = providers.keys.filter { provider in
             guard enabled.contains(provider), !paused.contains(provider), !refreshing.contains(provider) else { return false }
@@ -60,7 +66,10 @@ public final class UsageStore {
             switch reason {
             case .launch, .wake, .manual: return true
             case .tick: return time >= state.nextAttempt
-            case .popoverOpened: return state.lastAttempt.map { time.timeIntervalSince($0) > 60 } ?? true
+            case .popoverOpened:
+                // Opening the popover never jumps a scheduled retry after a failure.
+                let old = state.lastAttempt.map { time.timeIntervalSince($0) > 60 } ?? true
+                return old && (state.error == nil || time >= state.nextAttempt)
             }
         }
         guard !due.isEmpty else { return }
@@ -100,13 +109,20 @@ public final class UsageStore {
             state.failures += 1
             let delay = state.failures <= Self.retryDelays.count ? Self.retryDelays[state.failures - 1] : interval
             state.nextAttempt = time.addingTimeInterval(delay)
-            if error.pausesProvider { paused.insert(provider) }
+            states[provider] = state
+            if error.pausesProvider {
+                paused.insert(provider)
+                save()
+            }
+            return
         }
-        states[provider] = state
     }
 
     public func resume(_ provider: Provider) {
         paused.remove(provider)
+        var disk = stateStore.load()
+        disk.paused.remove(provider)
+        try? stateStore.save(disk)
         if states[provider]?.error == .guardTripped {
             states[provider]?.error = nil
             states[provider]?.failures = 0
@@ -132,7 +148,9 @@ public final class UsageStore {
         await ChildRegistry.shared.terminateAll()
     }
 
+    /// Pauses are only ever added here; the file's own pauses (from the CLI) are kept.
     private func save() {
+        paused.formUnion(stateStore.load().paused)
         let lastGood = states.compactMapValues(\.lastGood)
         try? stateStore.save(PersistedState(paused: paused, lastGood: lastGood))
     }

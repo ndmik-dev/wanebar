@@ -32,12 +32,13 @@ final class AppModel {
     let sample: Bool
     var now = Date()
 
-    var compact: Bool { didSet { defaults.set(compact, forKey: "compact") } }
-    var numberRule: NumberRule { didSet { defaults.set(numberRule.rawValue, forKey: "numberRule") } }
-    var notifyRule: NotifyRule { didSet { defaults.set(notifyRule.rawValue, forKey: "notifyRule") } }
+    // Sample mode never writes the owner's preferences.
+    var compact: Bool { didSet { if !sample { defaults.set(compact, forKey: "compact") } } }
+    var numberRule: NumberRule { didSet { if !sample { defaults.set(numberRule.rawValue, forKey: "numberRule") } } }
+    var notifyRule: NotifyRule { didSet { if !sample { defaults.set(notifyRule.rawValue, forKey: "notifyRule") } } }
     var intervalMinutes: Int {
         didSet {
-            defaults.set(intervalMinutes, forKey: "intervalMinutes")
+            if !sample { defaults.set(intervalMinutes, forKey: "intervalMinutes") }
             store.interval = TimeInterval(intervalMinutes * 60)
         }
     }
@@ -105,6 +106,14 @@ final class AppModel {
         }
     }
 
+    /// The login item can change in System Settings; read it again whenever a view shows it.
+    func refreshLaunchAtLogin() {
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+        if SMAppService.mainApp.status == .requiresApproval {
+            launchAtLoginError = "Approve Wane in System Settings → General → Login Items."
+        }
+    }
+
     func setLaunchAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
@@ -112,7 +121,7 @@ final class AppModel {
         } catch {
             launchAtLoginError = error.localizedDescription
         }
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        refreshLaunchAtLogin()
     }
 
     var staleProviders: Set<Provider> {

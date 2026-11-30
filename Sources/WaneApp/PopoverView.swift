@@ -45,7 +45,10 @@ struct PopoverView: View {
             footer
         }
         .frame(width: 330)
-        .onAppear { model.refresh(.popoverOpened) }
+        .onAppear {
+            model.refresh(.popoverOpened)
+            model.refreshLaunchAtLogin()
+        }
     }
 
     private var visibleProviders: [Provider] {

@@ -23,6 +23,7 @@ public struct Paths: Sendable {
     var antigravityTools: URL { t3.appendingPathComponent("tools/antigravity-acp/darwin-arm64") }
     var antigravityProfiles: URL { t3.appendingPathComponent("userdata/providers/antigravity") }
     var antigravityUserSettings: URL { home.appendingPathComponent(".gemini/antigravity-cli/settings.json") }
+    var lockDirectory: URL { home.appendingPathComponent("Library/Application Support/Wane/locks") }
 
     func binary(_ name: String) -> URL? {
         binaryDirectories.map { $0.appendingPathComponent(name) }
@@ -49,8 +50,14 @@ public protocol UsageProvider: Sendable {
     func fetch() async -> Result<Reading, FetchError>
 }
 
-/// Runs `body` with a launched child and always terminates it afterwards.
-private func withChild(_ spec: ProcessSpec, _ body: (ChildProcess) async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
+/// Takes the provider's cross-process lock, runs `body` with a launched child, and always
+/// terminates the child and releases the lock afterwards.
+private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, until deadline: Date,
+                       _ body: (ChildProcess) async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
+    guard let lock = await ProviderLock.acquire(provider, in: paths.lockDirectory, until: deadline) else {
+        return .failure(.timedOut)
+    }
+    defer { lock.release() }
     let child: ChildProcess
     do { child = try ChildProcess.launch(spec) } catch { return .failure(.notInstalled) }
     let result = await body(child)
@@ -96,7 +103,7 @@ public struct ClaudeProvider: UsageProvider {
         let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
                                environment: paths.environment(for: binary), interactive: true)
         let deadline = Date().addingTimeInterval(timeout)
-        return await withChild(spec) { child in
+        return await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard child.send(Self.initialize) else { return .failure(.exited) }
             switch await readUntil(child, until: deadline, { ClaudeParser.controlResponse($0, id: "i1") }) {
             case .failure(let error): return .failure(error)
@@ -135,7 +142,7 @@ public struct CodexProvider: UsageProvider {
         let spec = ProcessSpec(executable: binary, arguments: ["app-server", "--stdio"],
                                environment: paths.environment(for: binary), interactive: true)
         let deadline = Date().addingTimeInterval(timeout)
-        return await withChild(spec) { child in
+        return await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard child.send(Self.initialize) else { return .failure(.exited) }
             switch await readUntil(child, until: deadline, { CodexParser.replyId($0) == 1 ? $0 : nil }) {
             case .failure(let error): return .failure(error)
@@ -206,7 +213,7 @@ public struct GeminiProvider: UsageProvider {
         ])
         let spec = ProcessSpec(executable: location.binary, arguments: Self.arguments, environment: env, interactive: false)
         let deadline = Date().addingTimeInterval(timeout)
-        return await withChild(spec) { child in
+        return await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard let output = await child.collect(until: deadline) else { return .failure(.timedOut) }
             if output.overflow { return .failure(.malformed) }
             return AntigravityParser.usage(output.stdout, exitCode: output.exitStatus, stderr: output.stderrTail, now: now())

@@ -8,7 +8,13 @@ import WaneCore
 enum RenderSamples {
     static func runIfAsked(_ model: AppModel) {
         guard model.sample, let dir = ProcessInfo.processInfo.environment["WANE_RENDER"] else { return }
-        let folder = URL(fileURLWithPath: dir)
+        // Only into a temporary folder (SPEC §1.4).
+        let folder = URL(fileURLWithPath: dir).standardizedFileURL.resolvingSymlinksInPath()
+        let allowed = ["/tmp/", "/private/tmp/", URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().path + "/"]
+        guard allowed.contains(where: { (folder.path + "/").hasPrefix($0) }) else {
+            FileHandle.standardError.write(Data("WANE_RENDER must be under /tmp or $TMPDIR\n".utf8))
+            exit(2)
+        }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for scene in SampleData.Scene.allCases {
             SampleData.apply(scene, to: model.store)

@@ -26,6 +26,7 @@ public enum WindowKind: String, Codable, Sendable {
 }
 
 public struct Window: Codable, Sendable, Equatable {
+    private enum CodingKeys: String, CodingKey { case kind, remaining, resetsAt, duration }
     public var kind: WindowKind
     /// Fraction left, 0…1.
     public var remaining: Double
@@ -37,6 +38,16 @@ public struct Window: Codable, Sendable, Equatable {
         self.remaining = Window.remaining(fraction: remaining)
         self.resetsAt = resetsAt
         self.duration = duration
+    }
+
+    /// Values read back from `state.json` go through the same checks as values from a CLI.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let duration = try container.decodeIfPresent(Double.self, forKey: .duration)
+        self.init(kind: try container.decode(WindowKind.self, forKey: .kind),
+                  remaining: try container.decode(Double.self, forKey: .remaining),
+                  resetsAt: try container.decodeIfPresent(Date.self, forKey: .resetsAt).flatMap(JSON.plausible),
+                  duration: duration.flatMap { $0 > 0 && $0 < 1e9 ? $0 : nil })
     }
 
     /// `(100 - used) / 100`, clamped and rounded to 6 decimals, so 80% used is exactly 0.2 left.

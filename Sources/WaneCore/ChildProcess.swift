@@ -25,6 +25,8 @@ public enum LineEvent: Equatable, Sendable {
 
 public enum SpawnError: Error, Equatable {
     case notExecutable
+    /// The app is quitting: no new children.
+    case closing
     case failed(Int32)
 }
 
@@ -68,6 +70,10 @@ public final class ChildProcess: @unchecked Sendable {
 
     public static func launch(_ spec: ProcessSpec, registry: ChildRegistry = .shared) throws -> ChildProcess {
         guard FileManager.default.isExecutableFile(atPath: spec.executable.path) else { throw SpawnError.notExecutable }
+        // Counted from before the spawn until the child is registered, so quitting cannot miss it.
+        guard registry.beginLaunch() else { throw SpawnError.closing }
+        var registered = false
+        defer { if !registered { registry.endLaunch() } }
         let cwd = FileManager.default.temporaryDirectory.appendingPathComponent("wane-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: false)
 
@@ -113,6 +119,7 @@ public final class ChildProcess: @unchecked Sendable {
         let child = ChildProcess(pid: pid, stdin: stdinPipe[1], stdout: stdoutPipe[0], stderr: stderrPipe[0], cwd: cwd,
                                  registry: registry, keepsLines: spec.interactive)
         registry.add(child)
+        registered = true
         return child
     }
 
@@ -377,9 +384,27 @@ public final class ChildRegistry: @unchecked Sendable {
     public init() {}
     private let lock = NSLock()
     private var children: [pid_t: ChildProcess] = [:]
+    private var launching = 0
+    private var closing = false
 
+    func beginLaunch() -> Bool {
+        lock.withLock {
+            guard !closing else { return false }
+            launching += 1
+            return true
+        }
+    }
+
+    func endLaunch() {
+        lock.withLock { launching -= 1 }
+    }
+
+    /// Registers a launched child and ends its launch.
     func add(_ child: ChildProcess) {
-        lock.lock(); children[child.pid] = child; lock.unlock()
+        lock.withLock {
+            children[child.pid] = child
+            launching -= 1
+        }
     }
 
     func remove(_ child: ChildProcess) {
@@ -393,10 +418,16 @@ public final class ChildRegistry: @unchecked Sendable {
 
     /// Immediate SIGKILL to every live group, for an exit that cannot wait (Ctrl-C in the CLI).
     public func killAll() {
+        lock.withLock { closing = true }
         for pid in livePIDs { kill(-pid, SIGKILL) }
     }
 
+    /// Refuses new launches, waits for launches in progress to register, then stops every child.
     public func terminateAll(grace: TimeInterval = 2) async {
+        lock.withLock { closing = true }
+        for _ in 0..<200 where lock.withLock({ launching > 0 }) {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
         let all = lock.withLock { Array(children.values) }
         await withTaskGroup(of: Void.self) { group in
             for child in all { group.addTask { await child.terminate(grace: grace) } }
