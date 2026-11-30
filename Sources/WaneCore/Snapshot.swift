@@ -10,7 +10,7 @@ public struct Snapshot: Codable, Sendable, Equatable {
         self.errors = errors
     }
 
-    public static func fetch(_ providers: [any UsageProvider]) async -> Snapshot {
+    static func fetch(_ providers: [any UsageProvider]) async -> Snapshot {
         await withTaskGroup(of: (Provider, Result<Reading, FetchError>).self) { group in
             for provider in providers { group.addTask { (provider.provider, await provider.fetch()) } }
             var snapshot = Snapshot()

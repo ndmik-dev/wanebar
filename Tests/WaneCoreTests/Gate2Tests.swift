@@ -20,7 +20,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(reading.windows.map(\.duration) == [604800, nil, nil])
         #expect(reading.windows[1].resetsAt == nil)
         #expect(TextStyle.percent(reading.windows[0].remaining) == "100%")
-        _ = MenuBarModel(states: [.claude: ProviderState(lastGood: reading)], enabled: [.claude], stale: [], rule: .always)
+        _ = MenuBarModel(states: [.claude: ProviderState(lastGood: reading)], enabled: [.claude], stale: [])
     }
 
     @Test func percentNeverTraps() {

@@ -34,7 +34,6 @@ final class AppModel {
 
     // Sample mode never writes the owner's preferences.
     var compact: Bool { didSet { if !sample { defaults.set(compact, forKey: "compact") } } }
-    var numberRule: NumberRule { didSet { if !sample { defaults.set(numberRule.rawValue, forKey: "numberRule") } } }
     var notifyRule: NotifyRule {
         didSet {
             guard !sample else { return }
@@ -63,7 +62,6 @@ final class AppModel {
     init(sample: Bool) {
         self.sample = sample
         compact = defaults.bool(forKey: "compact")
-        numberRule = NumberRule(rawValue: defaults.string(forKey: "numberRule") ?? "") ?? .atOrBelow20
         notifyRule = NotifyRule(rawValue: defaults.string(forKey: "notifyRule") ?? "") ?? .twentyAndFive
         let saved = defaults.integer(forKey: "intervalMinutes")
         let minutes = Self.intervals.contains(saved) ? saved : 5
@@ -139,11 +137,11 @@ final class AppModel {
     }
 
     var staleProviders: Set<Provider> {
-        Set(Provider.allCases.filter { store.isStale($0) })
+        Set(Provider.allCases.filter { store.isStale($0, at: now) })
     }
 
     var menuBar: MenuBarModel {
-        MenuBarModel(states: store.states, enabled: store.enabled, stale: staleProviders, rule: numberRule)
+        MenuBarModel(states: store.states, enabled: store.enabled, stale: staleProviders)
     }
 
     /// The newest reading of any enabled provider.

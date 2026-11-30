@@ -1,0 +1,81 @@
+import Darwin
+import Foundation
+import Testing
+@testable import WaneCore
+
+@Suite(.serialized) struct PauseUnderLockTests {
+    private let release = "1.5.17-test"
+
+    private func gemini(_ home: FakeHome, output: String) throws -> URL {
+        try home.write(#"{"releaseId":"\#(release)"}"#, to: ".t3/tools/antigravity-acp/darwin-arm64/active.json")
+        try home.write(#"{"auth":{}}"#, to: ".t3/userdata/providers/antigravity/abc/antigravity-acp/settings.json")
+        let dir = home.root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64/versions/\(release)")
+        return try home.install("antigravity", at: dir, script: "touch \"$0.ran\"\ncat <<'JSON'\n\(output)\nJSON\n")
+    }
+
+    @Test func pauseRecordedElsewhereStopsTheCallUnderTheLock() async throws {
+        let home = try FakeHome()
+        let binary = try gemini(home, output: try fixtureLine("agy-usage.json"))
+        try StateStore(url: home.paths.stateFile).update { $0.paused.insert(.gemini) }
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.guardTripped))
+        #expect(!FileManager.default.fileExists(atPath: binary.path + ".ran"))
+    }
+
+    @Test func trippedGuardIsRecordedBeforeTheLockIsReleased() async throws {
+        let home = try FakeHome()
+        let turned = String(decoding: try JSONSerialization.data(withJSONObject:
+            setting(try fixtureObject("agy-usage.json"), ["num_turns"], 1)), as: UTF8.self)
+        _ = try gemini(home, output: turned)
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.guardTripped))
+        #expect(StateStore(url: home.paths.stateFile).load().paused == [.gemini])
+    }
+}
+
+@MainActor
+@Suite struct StoreFollowsRecordedPausesTests {
+    @Test func resumeFromTheCLIIsNotUndoneByTheApp() async throws {
+        let clock = Clock()
+        let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-sync-\(UUID().uuidString)/state.json"))
+        let ok: Result<Reading, FetchError> = .success(Reading(provider: .gemini, plan: nil, windows: [
+            Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: clock.now))
+        let gemini = ScriptedProvider(.gemini, [.failure(.guardTripped), ok])
+        let claude = ScriptedProvider(.claude, [ok])
+        let store = UsageStore(providers: [gemini, claude], stateStore: state, interval: 300, now: { clock.now })
+        await store.refresh(.launch)
+        #expect(store.paused == [.gemini])
+        #expect(state.load().paused == [.gemini])
+
+        // `wane --resume gemini` while the app is open.
+        try state.update { $0.paused.remove(.gemini) }
+        clock.advance(400)
+        await store.refresh(.manual)
+        #expect(gemini.calls == 2)
+        #expect(store.paused.isEmpty)
+        #expect(state.load().paused.isEmpty)
+        #expect(store.states[.gemini]?.error == nil)
+    }
+
+    @Test func staleUsesTheGivenClock() async {
+        let clock = Clock()
+        let claude = ScriptedProvider(.claude, [.success(Reading(provider: .claude, plan: nil, windows: [
+            Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: clock.now))])
+        let store = UsageStore(providers: [claude], stateStore: StateStore(url: FileManager.default.temporaryDirectory
+            .appendingPathComponent("wane-st-\(UUID().uuidString).json")), interval: 300, now: { clock.now })
+        await store.refresh(.launch)
+        #expect(!store.isStale(.claude))
+        #expect(store.isStale(.claude, at: clock.now.addingTimeInterval(16 * 60)))
+    }
+}
+
+@Suite(.serialized) struct LateLaunchTests {
+    @Test func childRegisteredAfterShutdownBeganIsKilled() async throws {
+        let registry = ChildRegistry()
+        // A launch that started before Ctrl-C and registers after it.
+        #expect(registry.beginLaunch())
+        let child = try ChildProcess.launch(spec(try fakeExecutable("sleep 30\n")))
+        registry.killAll()
+        registry.add(child)
+        #expect(await groupIsGone(child.processGroup))
+        await child.terminate(grace: 0.1)
+    }
+}

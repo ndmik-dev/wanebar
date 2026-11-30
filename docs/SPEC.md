@@ -190,7 +190,10 @@ file setting. So:
 A tripped guard pauses that provider (Claude's cost check too): it is not
 started again, by the app or the `wane` CLI, until the owner resumes it in
 Settings or with `wane --resume <provider>`. The pause is stored in
-`state.json`.
+`state.json`, which is the one record of pauses: the provider checks it and
+records a new trip while it still holds the provider lock (§1.3), and the
+app mirrors it before every refresh and after every write, so a resume
+from the CLI is not undone by the app.
 
 From `command.data.groups[]`, only the group whose `name` starts with
 "Gemini" (the "Claude and GPT models" group is third-party quota inside
@@ -241,7 +244,8 @@ to judge; this also covers the first minutes after a reset). Otherwise:
 
 - `delta >= 0` → "under pace".
 - `-0.10 < delta < 0` → "slightly ahead of pace".
-- `delta <= -0.10` → "Runs out ~<when> at this pace · resets <day>", with
+- `delta <= -0.10` → "Runs out ~<when> · resets <day>" (short enough for one
+  line at 330 pt; sub-lines may still wrap, never truncate), with
   `rate = (1 - remaining) / (elapsed × duration)` and
   `runOut = now + remaining / rate`, rounded to 5 minutes. At a constant rate
   the window lasts exactly when `remaining >= 1 - elapsed`, so any negative
@@ -276,9 +280,9 @@ amber for low, red for critical, on the fill and the value.
 - 0% left: the full track, no fill. No reading at all, or disabled: no
   track, only a 1.5 pt stub at the bottom at 28% alpha, so "empty" and
   "unknown" look different. Stale reading: the fill at 50% alpha.
-- When any enabled provider's tightest window is at or below the "show
-  number" threshold (default 20%; options 10%, 20%, always, never), a number
-  follows the glyph: the lowest remaining percent across providers.
+- No number next to the glyph: one percentage cannot say whose limit it is,
+  and the bars already show which provider is low. Exact values are in the
+  popover; the accessibility label speaks them.
 - No colour, ever. The image is regenerated only when a value changes.
 - Accessibility label: "Wane: Claude 94%, Codex 58%, Gemini 18% left".
 
@@ -314,7 +318,7 @@ amber for low, red for critical, on the fill and the value.
 
 Providers: a switch per provider with its source line ("get_usage · no
 tokens", "app-server · no tokens", "agy /usage · T3 profile") and current
-status. Behaviour: Refresh every, Show number in menu bar, Notify (20% and 5%
+status. Behaviour: Refresh every, Notify (20% and 5%
 / 5% only / Off), Launch at login (`SMAppService.mainApp`).
 
 ## 7. Notifications

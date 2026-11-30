@@ -399,12 +399,15 @@ public final class ChildRegistry: @unchecked Sendable {
         lock.withLock { launching -= 1 }
     }
 
-    /// Registers a launched child and ends its launch.
+    /// Registers a launched child and ends its launch. A child that finishes launching after
+    /// shutdown began is killed at once.
     func add(_ child: ChildProcess) {
-        lock.withLock {
+        let late = lock.withLock {
             children[child.pid] = child
             launching -= 1
+            return closing
         }
+        if late { kill(-child.pid, SIGKILL) }
     }
 
     func remove(_ child: ChildProcess) {
@@ -418,8 +421,14 @@ public final class ChildRegistry: @unchecked Sendable {
 
     /// Immediate SIGKILL to every live group, for an exit that cannot wait (Ctrl-C in the CLI).
     public func killAll() {
-        lock.withLock { closing = true }
-        for pid in livePIDs { kill(-pid, SIGKILL) }
+        let all = lock.withLock { () -> [ChildProcess] in
+            closing = true
+            return Array(children.values)
+        }
+        for child in all {
+            kill(-child.pid, SIGKILL)
+            try? FileManager.default.removeItem(at: child.workingDirectory)
+        }
     }
 
     /// Refuses new launches, waits for launches in progress to register, then stops every child.

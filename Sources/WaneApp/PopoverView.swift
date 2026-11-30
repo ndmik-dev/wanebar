@@ -108,7 +108,7 @@ struct ProviderBlock: View {
     @Environment(\.colorScheme) private var scheme
 
     private var state: ProviderState { model.store.states[provider] ?? ProviderState() }
-    private var stale: Bool { model.store.isStale(provider) }
+    private var stale: Bool { model.store.isStale(provider, at: model.now) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -176,7 +176,8 @@ struct WindowRow: View {
     @Environment(\.colorScheme) private var scheme
 
     private var level: Level { Level(remaining: window.remaining) }
-    private var pace: Pace { window.kind == .weekly ? Pace.evaluate(window, now: now, stale: stale) : .hidden }
+    /// Evaluated once per row: text, colour and the tick all follow the same verdict.
+    private var pace: Pace { Pace.shown(for: window, now: now, stale: stale) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -191,11 +192,12 @@ struct WindowRow: View {
                     .frame(width: 38, alignment: .trailing)
             }
             if !compact {
-                let line = TextStyle().subline(window, now: now, stale: stale)
-                Text(line)
+                let pace = pace
+                Text(TextStyle().subline(window, pace: pace, now: now))
                     .font(.system(size: 11)).monospacedDigit()
-                    .foregroundStyle(line.hasPrefix("Runs out") ? (Palette.level(.low, scheme) ?? .secondary) : .secondary)
-                    .opacity(line.hasPrefix("Runs out") ? 1 : 0.8)
+                    .foregroundStyle(pace.runsOut ? (Palette.level(.low, scheme) ?? .secondary) : .secondary)
+                    .opacity(pace.runsOut ? 1 : 0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 54)
             }
         }
@@ -203,6 +205,8 @@ struct WindowRow: View {
     }
 
     private var bar: some View {
+        let pace = pace
+        return
         GeometryReader { geometry in
             let width = geometry.size.width
             ZStack(alignment: .leading) {

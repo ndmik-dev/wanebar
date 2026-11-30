@@ -4,7 +4,6 @@ import Observation
 public struct ProviderState: Codable, Sendable, Equatable {
     public var lastGood: Reading?
     public var error: FetchError?
-    public var errorAt: Date?
     public var lastAttempt: Date?
     public var nextAttempt: Date = .distantPast
     public var failures = 0
@@ -56,12 +55,7 @@ public final class UsageStore {
 
     /// Asks the providers this reason calls for, concurrently; returns when they have answered.
     public func refresh(_ reason: Reason) async {
-        // The `wane` CLI may have paused a provider since the last look.
-        let pausedOnDisk = stateStore.load().paused
-        if !pausedOnDisk.isSubset(of: paused) {
-            for provider in pausedOnDisk.subtracting(paused) { states[provider, default: ProviderState()].error = .guardTripped }
-            paused.formUnion(pausedOnDisk)
-        }
+        syncPauses(with: stateStore.load().paused)
         let time = now()
         let due = providers.keys.filter { provider in
             guard enabled.contains(provider), !paused.contains(provider), !refreshing.contains(provider) else { return false }
@@ -100,7 +94,6 @@ public final class UsageStore {
             let previous = state.lastGood
             state.lastGood = reading
             state.error = nil
-            state.errorAt = nil
             state.failures = 0
             state.nextAttempt = time.addingTimeInterval(interval)
             states[provider] = state
@@ -108,28 +101,35 @@ public final class UsageStore {
             return
         case .failure(let error):
             state.error = error
-            state.errorAt = time
             state.failures += 1
             let delay = state.failures <= Self.retryDelays.count ? Self.retryDelays[state.failures - 1] : interval
             state.nextAttempt = time.addingTimeInterval(delay)
             states[provider] = state
             if error.pausesProvider {
                 paused.insert(provider)
-                save()
+                try? stateStore.update(now: time) { $0.paused.insert(provider) }
             }
             return
         }
     }
 
     public func resume(_ provider: Provider) {
-        paused.remove(provider)
         try? stateStore.update(now: now()) { $0.paused.remove(provider) }
-        if states[provider]?.error == .guardTripped {
+        syncPauses(with: paused.subtracting([provider]))
+        save()
+    }
+
+    /// The file is the record of pauses (the CLI can add or lift one); this mirrors it.
+    private func syncPauses(with recorded: Set<Provider>) {
+        for provider in recorded.subtracting(paused) {
+            states[provider, default: ProviderState()].error = .guardTripped
+        }
+        for provider in paused.subtracting(recorded) where states[provider]?.error == .guardTripped {
             states[provider]?.error = nil
             states[provider]?.failures = 0
             states[provider]?.nextAttempt = .distantPast
         }
-        save()
+        paused = recorded
     }
 
     /// Notifications due for this step (SPEC §7); record each one only after it was scheduled.
@@ -169,30 +169,25 @@ public final class UsageStore {
         self.paused = paused
     }
 
-    /// Older than twice the interval, and at least 15 minutes (SPEC §4).
-    public func isStale(_ provider: Provider) -> Bool {
+    /// Older than twice the interval, and at least 15 minutes (SPEC §4). The UI passes its own
+    /// observed clock so the bars dim on time even when nothing else changes.
+    public func isStale(_ provider: Provider, at time: Date? = nil) -> Bool {
         guard let fetched = states[provider]?.lastGood?.fetchedAt else { return false }
-        return now().timeIntervalSince(fetched) > max(2 * interval, 15 * 60)
+        return (time ?? now()).timeIntervalSince(fetched) > max(2 * interval, 15 * 60)
     }
 
-    /// Stops every running CLI (quit).
-    public nonisolated func shutdown() async {
-        await ChildRegistry.shared.terminateAll()
-    }
-
-    /// Merges into the file under its lock: pauses are only ever added here, ledger keys from
-    /// either side are kept, and this process's readings replace older ones.
+    /// Merges into the file under its lock: ledger keys from either side are kept and this
+    /// process's readings replace older ones. Pauses are left as recorded there.
     private func save() {
         let lastGood = states.compactMapValues(\.lastGood)
         var merged: PersistedState?
         try? stateStore.update(now: now()) { disk in
-            disk.paused.formUnion(paused)
             disk.lastGood.merge(lastGood) { old, new in new.fetchedAt >= old.fetchedAt ? new : old }
             disk.ledger.fired.merge(ledger.fired) { max($0, $1) }
             merged = disk
         }
         if let merged {
-            paused = merged.paused
+            syncPauses(with: merged.paused)
             ledger = merged.ledger
         }
     }

@@ -15,7 +15,6 @@ struct WaneApp: App {
             let bar = model.menuBar
             Image(nsImage: GaugeGlyph.image(bar.bars))
                 .accessibilityLabel(bar.accessibilityLabel)
-            if let number = bar.number { Text(number) }
         }
         .menuBarExtraStyle(.window)
 

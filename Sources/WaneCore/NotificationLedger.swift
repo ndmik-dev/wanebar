@@ -82,7 +82,8 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
             ? "Resets in \(TextStyle.duration(max(reset.timeIntervalSince(now), 0)))."
             : "Resets \(style.longDay(reset))."
         if window.kind == .weekly, case .runsOut(let date) = Pace.evaluate(window, now: now).verdict {
-            return "At this pace it runs out \(style.longDay(date)) ~\(style.time(date)). \(resets)"
+            let rounded = TextStyle.approximate(date)
+            return "At this pace it runs out \(style.longDay(rounded)) ~\(style.time(rounded)). \(resets)"
         }
         return resets
     }

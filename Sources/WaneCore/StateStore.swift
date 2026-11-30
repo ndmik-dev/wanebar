@@ -31,8 +31,7 @@ public struct StateStore: Sendable {
     }
 
     public static var standard: StateStore {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return StateStore(url: support.appendingPathComponent("Wane/state.json"))
+        StateStore(url: Paths.standard.stateFile)
     }
 
     /// A missing or unreadable file is an empty state; it is replaced on the next save.

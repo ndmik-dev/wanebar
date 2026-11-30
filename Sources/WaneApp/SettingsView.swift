@@ -22,9 +22,6 @@ struct SettingsView: View {
                 Picker("Refresh every", selection: $model.intervalMinutes) {
                     ForEach(AppModel.intervals, id: \.self) { Text("\($0) min").tag($0) }
                 }
-                Picker("Show number in menu bar", selection: $model.numberRule) {
-                    ForEach(NumberRule.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
                 Picker("Notify", selection: $model.notifyRule) {
                     ForEach(NotifyRule.allCases, id: \.self) { Text($0.title).tag($0) }
                 }

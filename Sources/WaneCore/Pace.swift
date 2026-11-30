@@ -33,19 +33,40 @@ public struct Pace: Equatable, Sendable {
     }
 }
 
+extension Pace {
+    /// The pace a window's row shows: only weekly windows carry one (SPEC §5.1).
+    public static func shown(for window: Window, now: Date, stale: Bool = false) -> Pace {
+        window.kind == .weekly ? evaluate(window, now: now, stale: stale) : .hidden
+    }
+
+    public var runsOut: Bool {
+        if case .runsOut = verdict { return true }
+        return false
+    }
+}
+
 extension TextStyle {
-    /// The line under a bar: reset time, plus pace for weekly windows.
-    public func subline(_ window: Window, now: Date, stale: Bool = false) -> String {
+    /// A run-out estimate is approximate: shown to the nearest 5 minutes everywhere.
+    static func approximate(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 300).rounded() * 300)
+    }
+
+    /// The line under a bar: reset time, plus pace for weekly windows. Short enough for one line
+    /// at 330 pt: "Runs out ~Wed 4:10 pm · resets Fri".
+    public func subline(_ window: Window, pace: Pace, now: Date) -> String {
         let resets = resets(at: window.resetsAt, now: now) ?? "Reset time unknown"
-        guard window.kind == .weekly else { return resets }
-        switch Pace.evaluate(window, now: now, stale: stale).verdict {
+        switch pace.verdict {
         case .none: return resets
         case .under: return "\(resets) · under pace"
         case .slightlyAhead: return "\(resets) · slightly ahead of pace"
         case .runsOut(let date):
-            let rounded = Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 300).rounded() * 300)
-            return "Runs out ~\(dayTime(rounded)) at this pace · resets \(day(window.resetsAt!))"
+            let reset = window.resetsAt.map { " · resets \(day($0))" } ?? ""
+            return "Runs out ~\(dayTime(Self.approximate(date)))\(reset)"
         }
+    }
+
+    public func subline(_ window: Window, now: Date, stale: Bool = false) -> String {
+        subline(window, pace: Pace.shown(for: window, now: now, stale: stale), now: now)
     }
 
     public static func tooltip(_ pace: Pace) -> String? {

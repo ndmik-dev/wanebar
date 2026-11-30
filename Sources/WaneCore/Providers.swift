@@ -24,6 +24,7 @@ public struct Paths: Sendable {
     var antigravityProfiles: URL { t3.appendingPathComponent("userdata/providers/antigravity") }
     var antigravityUserSettings: URL { home.appendingPathComponent(".gemini/antigravity-cli/settings.json") }
     var lockDirectory: URL { home.appendingPathComponent("Library/Application Support/Wane/locks") }
+    public var stateFile: URL { home.appendingPathComponent("Library/Application Support/Wane/state.json") }
 
     func binary(_ name: String) -> URL? {
         binaryDirectories.map { $0.appendingPathComponent(name) }
@@ -51,17 +52,23 @@ public protocol UsageProvider: Sendable {
 }
 
 /// Takes the provider's cross-process lock, runs `body` with a launched child, and always
-/// terminates the child and releases the lock afterwards.
+/// terminates the child and releases the lock afterwards. Under the lock, a pause recorded by
+/// another process stops the call, and a tripped guard is recorded before anyone else can start.
 private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, until deadline: Date,
                        _ body: (ChildProcess) async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
     guard let lock = await ProviderLock.acquire(provider, in: paths.lockDirectory, until: deadline) else {
         return .failure(.timedOut)
     }
     defer { lock.release() }
+    let state = StateStore(url: paths.stateFile)
+    if state.load().paused.contains(provider) { return .failure(.guardTripped) }
     let child: ChildProcess
     do { child = try ChildProcess.launch(spec) } catch { return .failure(.notInstalled) }
     let result = await body(child)
     await child.terminate()
+    if case .failure(let error) = result, error.pausesProvider {
+        try? state.update { $0.paused.insert(provider) }
+    }
     return result
 }
 

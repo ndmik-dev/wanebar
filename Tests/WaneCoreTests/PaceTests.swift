@@ -79,7 +79,9 @@ private func weekly(remaining: Double, elapsed: Double) -> Window {
         let gemini = weekly(remaining: 0.18, elapsed: 0.57)
         let text = style.subline(gemini, now: now)
         #expect(text.hasPrefix("Runs out ~"))
-        #expect(text.hasSuffix(" at this pace · resets \(style.day(gemini.resetsAt!))"))
+        #expect(text.hasSuffix(" · resets \(style.day(gemini.resetsAt!))"))
+        // One line at 330 pt: the longest form stays short.
+        #expect(text.count <= 36)
         let session = Window(kind: .session, remaining: 0.9, resetsAt: now.addingTimeInterval(108 * 60), duration: 5 * 3600)
         #expect(style.subline(session, now: now) == "Resets in 1h 48m")
         #expect(style.subline(weekly(remaining: 0.5, elapsed: 0.5), now: now, stale: true).hasSuffix("pace") == false)

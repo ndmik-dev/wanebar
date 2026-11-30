@@ -127,17 +127,17 @@ h2:first-child{margin-top:0}
 </svg>
 
 <h2>1 · Menu bar</h2>
-<p class="note">Monochrome template glyph, so it sits with your other white icons and adapts to any wallpaper. Each bar is one provider (Claude · Codex · Gemini), height = what is left in its tightest window. A number appears only when something drops to 20% or less; colour is never used in the bar.</p>
+<p class="note">Monochrome template glyph, so it sits with your other white icons and adapts to any wallpaper. Each bar is one provider (Claude · Codex · Gemini), height = what is left in its tightest window. No number next to it: one percentage could not say whose limit it is. Colour is never used in the bar.</p>
 <div class="mb">
   <span class="g"></span><span class="g"></span><span class="g sq"></span><span class="g"></span>
-  <span class="ours open"><svg width="18" height="16"><use href="#gauges"/></svg><span class="pct">18%</span></span>
+  <span class="ours open"><svg width="18" height="16"><use href="#gauges"/></svg></span>
   <span class="g sq"></span><span class="g"></span><span class="g"></span><span class="g sq"></span>
   <span class="time">Mon Nov 30&nbsp; 12:22 pm</span>
 </div>
 
 <div class="variants">
-  <div class="var"><b>A · Gauges<span class="rec">chosen</span></b><p>All three providers at a glance, 18pt wide. Number only when low.</p>
-    <div class="demo"><svg width="18" height="16"><use href="#gauges"/></svg><span style="opacity:.35">→</span><svg width="18" height="16"><use href="#gauges"/></svg><span class="pct" style="font-size:12.5px;font-weight:600">18%</span></div></div>
+  <div class="var"><b>A · Gauges<span class="rec">chosen</span></b><p>All three providers at a glance, 18pt wide. No number.</p>
+    <div class="demo"><svg width="18" height="16"><use href="#gauges"/></svg></div></div>
   <div class="var"><b>B · Session + week</b><p>CodexBar style: thick bar = 5h, hairline = week. Shows one provider, the tightest.</p>
     <div class="demo"><svg width="18" height="16"><use href="#bars2"/></svg></div></div>
   <div class="var"><b>C · Ring</b><p>Single ring for the tightest window overall. Calmest, least informative.</p>
@@ -167,7 +167,7 @@ h2:first-child{margin-top:0}
       <div class="pv">
         <div class="top"><span class="dot" style="background:#7b8cff"></span><span class="name">Gemini</span><span class="plan">Antigravity</span><span class="tag" style="color:var(--hr-warn)">Low</span></div>
         <div class="w"><span class="k">5h</span><span class="track"><span class="fill" style="width:96%"></span></span><span class="v">96%</span><span class="sub">Resets in 3h 06m</span></div>
-        <div class="w"><span class="k">Week</span><span class="track"><span class="fill warn" style="width:18%"></span><span class="pace" style="left:43%"></span></span><span class="v" style="color:var(--hr-warn)">18%</span><span class="sub hot">Runs out ~Tue 9:30 am at this pace · resets Thu</span></div>
+        <div class="w"><span class="k">Week</span><span class="track"><span class="fill warn" style="width:18%"></span><span class="pace" style="left:43%"></span></span><span class="v" style="color:var(--hr-warn)">18%</span><span class="sub hot">Runs out ~Tue 9:30 am · resets Thu</span></div>
       </div>
 
       <div class="ft">
@@ -246,7 +246,6 @@ h2:first-child{margin-top:0}
     <div class="gl">Behaviour</div>
     <div class="grp">
       <div class="li">Refresh every<span class="r">5 min ⌄</span></div>
-      <div class="li">Show number in menu bar<span class="r">At 20% or less ⌄</span></div>
       <div class="li">Notify<span class="r">20% and 5% ⌄</span></div>
       <div class="li">Launch at login<span class="sw"></span></div>
     </div>
