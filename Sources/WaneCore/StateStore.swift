@@ -4,9 +4,18 @@ import Foundation
 public struct PersistedState: Codable, Sendable, Equatable {
     /// Providers stopped by a tripped guard; they stay stopped until the owner resumes them.
     public var paused: Set<Provider> = []
+    /// The last good reading of each provider, so the bar is never blank after a relaunch.
+    public var lastGood: [Provider: Reading] = [:]
 
-    public init(paused: Set<Provider> = []) {
+    public init(paused: Set<Provider> = [], lastGood: [Provider: Reading] = [:]) {
         self.paused = paused
+        self.lastGood = lastGood
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        paused = try container.decodeIfPresent(Set<Provider>.self, forKey: .paused) ?? []
+        lastGood = try container.decodeIfPresent([Provider: Reading].self, forKey: .lastGood) ?? [:]
     }
 }
 

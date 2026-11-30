@@ -1,0 +1,133 @@
+import Foundation
+import Observation
+
+public struct ProviderState: Codable, Sendable, Equatable {
+    public var lastGood: Reading?
+    public var error: FetchError?
+    public var errorAt: Date?
+    public var lastAttempt: Date?
+    public var nextAttempt: Date = .distantPast
+    public var failures = 0
+
+    public init(lastGood: Reading? = nil) {
+        self.lastGood = lastGood
+    }
+}
+
+/// Holds every provider's state and decides when to ask (SPEC §4).
+@MainActor
+@Observable
+public final class UsageStore {
+    public enum Reason: Sendable {
+        case launch, wake, manual, popoverOpened, tick
+    }
+
+    public private(set) var states: [Provider: ProviderState] = [:]
+    public private(set) var refreshing: Set<Provider> = []
+    public private(set) var paused: Set<Provider>
+    public var enabled: Set<Provider> = Set(Provider.allCases)
+    public var interval: TimeInterval
+
+    /// Called after each fresh reading with the previous one, for notifications.
+    public var onReading: ((_ previous: Reading?, _ current: Reading) -> Void)?
+
+    private let providers: [Provider: any UsageProvider]
+    private let stateStore: StateStore
+    private let now: () -> Date
+
+    public static let retryDelays: [TimeInterval] = [60, 120, 300]
+
+    public init(providers: [any UsageProvider], stateStore: StateStore, interval: TimeInterval,
+                now: @escaping () -> Date = Date.init) {
+        self.providers = Dictionary(uniqueKeysWithValues: providers.map { ($0.provider, $0) })
+        self.stateStore = stateStore
+        self.interval = interval
+        self.now = now
+        let saved = stateStore.load()
+        paused = saved.paused
+        for provider in Provider.allCases {
+            states[provider] = ProviderState(lastGood: saved.lastGood[provider])
+            if saved.paused.contains(provider) { states[provider]?.error = .guardTripped }
+        }
+    }
+
+    /// Asks the providers this reason calls for, concurrently; returns when they have answered.
+    public func refresh(_ reason: Reason) async {
+        let time = now()
+        let due = providers.keys.filter { provider in
+            guard enabled.contains(provider), !paused.contains(provider), !refreshing.contains(provider) else { return false }
+            let state = states[provider] ?? ProviderState()
+            switch reason {
+            case .launch, .wake, .manual: return true
+            case .tick: return time >= state.nextAttempt
+            case .popoverOpened: return state.lastAttempt.map { time.timeIntervalSince($0) > 60 } ?? true
+            }
+        }
+        guard !due.isEmpty else { return }
+        refreshing.formUnion(due)
+        for provider in due { states[provider, default: ProviderState()].lastAttempt = time }
+
+        await withTaskGroup(of: (Provider, Result<Reading, FetchError>).self) { group in
+            for provider in due {
+                let source = providers[provider]!
+                group.addTask { (provider, await source.fetch()) }
+            }
+            for await (provider, result) in group {
+                apply(result, to: provider)
+                refreshing.remove(provider)
+            }
+        }
+        save()
+    }
+
+    private func apply(_ result: Result<Reading, FetchError>, to provider: Provider) {
+        let time = now()
+        var state = states[provider] ?? ProviderState()
+        switch result {
+        case .success(let reading):
+            let previous = state.lastGood
+            state.lastGood = reading
+            state.error = nil
+            state.errorAt = nil
+            state.failures = 0
+            state.nextAttempt = time.addingTimeInterval(interval)
+            states[provider] = state
+            onReading?(previous, reading)
+            return
+        case .failure(let error):
+            state.error = error
+            state.errorAt = time
+            state.failures += 1
+            let delay = state.failures <= Self.retryDelays.count ? Self.retryDelays[state.failures - 1] : interval
+            state.nextAttempt = time.addingTimeInterval(delay)
+            if error.pausesProvider { paused.insert(provider) }
+        }
+        states[provider] = state
+    }
+
+    public func resume(_ provider: Provider) {
+        paused.remove(provider)
+        if states[provider]?.error == .guardTripped {
+            states[provider]?.error = nil
+            states[provider]?.failures = 0
+            states[provider]?.nextAttempt = .distantPast
+        }
+        save()
+    }
+
+    /// Older than twice the interval, and at least 15 minutes (SPEC §4).
+    public func isStale(_ provider: Provider) -> Bool {
+        guard let fetched = states[provider]?.lastGood?.fetchedAt else { return false }
+        return now().timeIntervalSince(fetched) > max(2 * interval, 15 * 60)
+    }
+
+    /// Stops every running CLI (quit).
+    public nonisolated func shutdown() async {
+        await ChildRegistry.shared.terminateAll()
+    }
+
+    private func save() {
+        let lastGood = states.compactMapValues(\.lastGood)
+        try? stateStore.save(PersistedState(paused: paused, lastGood: lastGood))
+    }
+}

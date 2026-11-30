@@ -148,10 +148,10 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 8 — Store and refresh
 
-- [ ] `UsageStore` (`@MainActor`, `ObservableObject`): per-provider
+- [x] `UsageStore` (`@MainActor`, `@Observable`): per-provider
   `ProviderState`, refresh triggers and backoff (SPEC §4), stale flag,
   persisted `state.json` (atomic write; corrupt file ignored).
-- [ ] Tests with fake providers and a manual clock: concurrency (one in
+- [x] Tests with fake providers and a manual clock: concurrency (one in
   flight per provider), backoff sequence, failure keeps `lastGood`,
   persistence round trip, Review focus 4 and 6.
 
