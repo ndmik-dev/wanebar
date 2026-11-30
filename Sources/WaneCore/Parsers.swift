@@ -1,0 +1,158 @@
+import Foundation
+
+/// Reads only the fields listed in SPEC §3; everything else in a reply is ignored.
+enum JSON {
+    static func object(_ data: Data) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    static func number(_ value: Any?) -> Double? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let double = number.doubleValue
+        return double.isFinite ? double : nil
+    }
+
+    static func date(iso value: Any?) -> Date? {
+        guard let text = value as? String else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: text) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        if let date = plain.date(from: text) { return date }
+        // More than 3 fractional digits ("…05.565171+00:00"): parse without them, add them back.
+        guard let match = text.range(of: #"\.(\d+)"#, options: .regularExpression) else { return nil }
+        let digits = text[match].dropFirst()
+        guard let base = plain.date(from: text.replacingCharacters(in: match, with: "")),
+              let fraction = Double("0." + digits) else { return nil }
+        return base.addingTimeInterval(fraction)
+    }
+}
+
+/// Matches login or authentication failures; the text itself is never stored.
+func mentionsAuth(_ text: String) -> Bool {
+    let lower = text.lowercased()
+    return ["login", "log in", "logged in", "authenticat", "sign in", "signed out"].contains { lower.contains($0) }
+}
+
+private func capitalised(_ plan: String?) -> String? {
+    guard let plan, !plan.isEmpty else { return nil }
+    return plan.prefix(1).uppercased() + plan.dropFirst()
+}
+
+// MARK: - Claude
+
+public enum ClaudeParser {
+    /// For a `control_response` line with this request id: true on success, false on error; nil for any other line.
+    public static func controlResponse(_ line: Data, id: String) -> Bool? {
+        guard let object = JSON.object(line), object["type"] as? String == "control_response",
+              let response = object["response"] as? [String: Any],
+              response["request_id"] as? String == id else { return nil }
+        return response["subtype"] as? String == "success"
+    }
+
+    public static func usage(_ line: Data, now: Date) -> Result<Reading, FetchError> {
+        guard let object = JSON.object(line), let response = object["response"] as? [String: Any] else {
+            return .failure(.malformed)
+        }
+        guard response["subtype"] as? String == "success" else {
+            let text = (response["error"] as? String) ?? ""
+            return .failure(mentionsAuth(text) ? .signedOut : .exited)
+        }
+        guard let body = response["response"] as? [String: Any] else { return .failure(.malformed) }
+        if let session = body["session"] as? [String: Any], let cost = JSON.number(session["total_cost_usd"]), cost > 0 {
+            return .failure(.guardTripped)
+        }
+        if body["rate_limits_available"] as? Bool == false { return .failure(.noWindows) }
+        let limits = body["rate_limits"] as? [String: Any] ?? [:]
+        var windows: [Window] = []
+        for (key, kind, duration) in [("five_hour", WindowKind.session, 5.0 * 3600), ("seven_day", .weekly, 7.0 * 86400)] {
+            guard let window = limits[key] as? [String: Any], let used = JSON.number(window["utilization"]) else { continue }
+            windows.append(Window(kind: kind, remaining: Window.remaining(fromUsedPercent: used),
+                                  resetsAt: JSON.date(iso: window["resets_at"]), duration: duration))
+        }
+        guard !windows.isEmpty else { return .failure(.noWindows) }
+        let plan = capitalised(body["subscription_type"] as? String)
+        return .success(Reading(provider: .claude, plan: plan, windows: windows, fetchedAt: now))
+    }
+}
+
+// MARK: - Codex
+
+public enum CodexParser {
+    public static func replyId(_ line: Data) -> Int? {
+        guard let object = JSON.object(line), let id = JSON.number(object["id"]) else { return nil }
+        return Int(id)
+    }
+
+    public static func isError(_ line: Data) -> Bool {
+        JSON.object(line)?["error"] is [String: Any]
+    }
+
+    public static func rateLimits(_ line: Data, now: Date) -> Result<Reading, FetchError> {
+        guard let object = JSON.object(line) else { return .failure(.malformed) }
+        if let error = object["error"] as? [String: Any] {
+            return .failure(mentionsAuth(error["message"] as? String ?? "") ? .signedOut : .exited)
+        }
+        guard let result = object["result"] as? [String: Any],
+              let limits = result["rateLimits"] as? [String: Any] else { return .failure(.malformed) }
+        var windows: [Window] = []
+        for key in ["primary", "secondary"] {
+            guard let window = limits[key] as? [String: Any], let used = JSON.number(window["usedPercent"]) else { continue }
+            let minutes = JSON.number(window["windowDurationMins"])
+            let kind: WindowKind = switch minutes.map({ Int($0) }) {
+            case 300: .session
+            case 10080: .weekly
+            default: .other
+            }
+            let resetsAt = JSON.number(window["resetsAt"]).map { Date(timeIntervalSince1970: $0) }
+            windows.append(Window(kind: kind, remaining: Window.remaining(fromUsedPercent: used),
+                                  resetsAt: resetsAt, duration: minutes.map { $0 * 60 }))
+        }
+        guard !windows.isEmpty else { return .failure(.noWindows) }
+        return .success(Reading(provider: .codex, plan: capitalised(limits["planType"] as? String),
+                                windows: windows, fetchedAt: now))
+    }
+}
+
+// MARK: - Antigravity
+
+public enum AntigravityParser {
+    /// True when a settings file sets `disableSlashCommands`, or cannot be read as JSON (it might).
+    public static func disablesSlashCommands(_ settings: Data) -> Bool {
+        guard let object = JSON.object(settings) else { return true }
+        return object["disableSlashCommands"] as? Bool == true
+    }
+
+    public static func usage(_ stdout: Data, exitCode: Int32, stderr: String, now: Date) -> Result<Reading, FetchError> {
+        guard exitCode == 0 else {
+            let text = stderr + String(decoding: stdout.suffix(4096), as: UTF8.self)
+            return .failure(mentionsAuth(text) || text.lowercased().contains("authentication required") ? .signedOut : .exited)
+        }
+        guard let object = JSON.object(stdout) else { return .failure(.malformed) }
+        // Post-check (SPEC §3.4): this must have been the /usage command, with no model turn.
+        let command = object["command"] as? [String: Any]
+        let turns = JSON.number(object["num_turns"]) ?? 0
+        let tokens = JSON.number((object["usage"] as? [String: Any])?["total_tokens"]) ?? 0
+        guard command?["name"] as? String == "usage", turns == 0, tokens == 0 else { return .failure(.guardTripped) }
+        guard object["status"] as? String == "SUCCESS" else { return .failure(.exited) }
+
+        let groups = (command?["data"] as? [String: Any])?["groups"] as? [[String: Any]] ?? []
+        let gemini = groups.first { ($0["name"] as? String)?.hasPrefix("Gemini") == true }
+        var windows: [Window] = []
+        for bucket in gemini?["buckets"] as? [[String: Any]] ?? [] {
+            guard let fraction = JSON.number(bucket["remaining_fraction"]) else { continue }
+            let (kind, duration): (WindowKind, TimeInterval?) = switch bucket["window"] as? String {
+            case "5h": (.session, 5 * 3600)
+            case "weekly": (.weekly, 7 * 86400)
+            default: (.other, nil)
+            }
+            var resetsAt = JSON.date(iso: bucket["reset_time"])
+            if let date = resetsAt, date.timeIntervalSince1970 < 365 * 86400 { resetsAt = nil }
+            windows.append(Window(kind: kind, remaining: Window.remaining(fraction: fraction),
+                                  resetsAt: resetsAt, duration: duration))
+        }
+        guard !windows.isEmpty else { return .failure(.noWindows) }
+        return .success(Reading(provider: .gemini, plan: "Antigravity", windows: windows, fetchedAt: now))
+    }
+}

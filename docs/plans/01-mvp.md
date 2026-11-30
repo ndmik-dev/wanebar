@@ -81,9 +81,9 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 3 — Parsers
 
-- [ ] `ClaudeUsageParser`, `CodexRateLimitsParser`, `AntigravityUsageParser`:
+- [x] `ClaudeParser`, `CodexParser`, `AntigravityParser`:
   bytes in, `Reading` or `FetchError` out, per SPEC §3.2–3.4.
-- [ ] Tests on the three fixtures plus the variants in Review focus 2, plus:
+- [x] Tests on the three fixtures plus the variants in Review focus 2, plus:
   `used = 80` gives exactly 20% and level low; `used = 95` gives critical;
   `resets_at` with and without fractional seconds; no valid window gives
   `noWindows`; the Antigravity post-check (`num_turns 1`, tokens > 0,
