@@ -39,28 +39,32 @@ public struct Window: Codable, Sendable, Equatable {
         self.duration = duration
     }
 
-    /// `(100 - used) / 100`, clamped and rounded to 4 decimals, so 80% used is exactly 0.2 left.
+    /// `(100 - used) / 100`, clamped and rounded to 6 decimals, so 80% used is exactly 0.2 left.
     public static func remaining(fromUsedPercent used: Double) -> Double {
-        rounded4((100 - min(max(used, 0), 100)) / 100)
+        normalised((100 - min(max(used, 0), 100)) / 100)
     }
 
     public static func remaining(fraction: Double) -> Double {
-        rounded4(min(max(fraction, 0), 1))
+        normalised(min(max(fraction, 0), 1))
     }
 
-    private static func rounded4(_ value: Double) -> Double {
-        (value * 10_000).rounded() / 10_000
+    /// Rounding removes float noise but never turns "almost full" into full or "almost empty" into empty.
+    private static func normalised(_ value: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        let rounded = (value * 1_000_000).rounded() / 1_000_000
+        if value > 0 && value < 1 { return min(max(rounded, 0.000001), 0.999999) }
+        return rounded
     }
 
     /// Stable across readings: `provider/kind/durationMinutes` (SPEC §2).
     public func identity(_ provider: Provider) -> String {
-        let minutes = duration.map { String(Int(($0 / 60).rounded())) } ?? "unknown"
+        let minutes = duration.flatMap { Int(exactly: ($0 / 60).rounded()) }.map(String.init) ?? "unknown"
         return "\(provider.rawValue)/\(kind.rawValue)/\(minutes)"
     }
 
     /// `resetsAt` rounded to the nearest minute: Claude's value jitters by fractions of a second.
     public var cycle: Int? {
-        resetsAt.map { Int(($0.timeIntervalSince1970 / 60).rounded()) }
+        resetsAt.flatMap { Int(exactly: ($0.timeIntervalSince1970 / 60).rounded()) }
     }
 }
 

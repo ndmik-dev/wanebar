@@ -46,3 +46,50 @@ import Testing
         #expect(snapshot.errors == [.codex: .exited])
     }
 }
+
+/// Counts how often it was asked.
+final class CountingProvider: UsageProvider, @unchecked Sendable {
+    let provider: Provider
+    let result: Result<Reading, FetchError>
+    private let lock = NSLock()
+    private var count = 0
+    var calls: Int { lock.withLock { count } }
+
+    init(_ provider: Provider, _ result: Result<Reading, FetchError>) {
+        self.provider = provider
+        self.result = result
+    }
+
+    func fetch() async -> Result<Reading, FetchError> {
+        lock.withLock { count += 1 }
+        return result
+    }
+}
+
+@Suite struct PauseTests {
+    @Test func trippedProviderIsNotAskedAgainAcrossRuns() async throws {
+        let store = StateStore(url: FileManager.default.temporaryDirectory
+            .appendingPathComponent("wane-state-\(UUID().uuidString)/state.json"))
+        let gemini = CountingProvider(.gemini, .failure(.guardTripped))
+        let codex = CountingProvider(.codex, .failure(.exited))
+
+        // First run: the guard trips and the pause is saved.
+        let (first, paused) = await Snapshot.fetch([gemini, codex], paused: store.load().paused)
+        try store.save(PersistedState(paused: paused))
+        #expect(first.errors[.gemini] == .guardTripped)
+        #expect(gemini.calls == 1)
+
+        // A later run (new process, fresh state load) does not start Gemini.
+        let (second, stillPaused) = await Snapshot.fetch([gemini, codex], paused: store.load().paused)
+        #expect(gemini.calls == 1)
+        #expect(codex.calls == 2)
+        #expect(second.errors[.gemini] == .guardTripped)
+        #expect(stillPaused == [.gemini])
+    }
+
+    @Test func corruptStateIsEmpty() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
+        try Data("{ nope".utf8).write(to: url)
+        #expect(StateStore(url: url).load() == PersistedState())
+    }
+}

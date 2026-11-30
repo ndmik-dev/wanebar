@@ -158,6 +158,18 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(CodexParser.rateLimits(Data("{}".utf8), now: now) == .failure(.malformed))
     }
 
+    @Test func absurdNumbersDoNotCrashOrMislabel() throws {
+        var object = try fixtureObject("codex-rate-limits.json")
+        object = setting(object, ["result", "rateLimits", "primary", "windowDurationMins"], 1e20)
+        object = setting(object, ["result", "rateLimits", "secondary", "windowDurationMins"], 300.5)
+        let reading = try CodexParser.rateLimits(encode(object), now: now).get()
+        #expect(reading.windows.allSatisfy { $0.kind == .other })
+        #expect(CodexParser.replyId(Data(#"{"id":1e20,"result":{}}"#.utf8)) == nil)
+        #expect(CodexParser.replyId(Data(#"{"id":1.5,"result":{}}"#.utf8)) == nil)
+        object = setting(object, ["result", "rateLimits", "primary", "resetsAt"], 1e300)
+        _ = CodexParser.rateLimits(try encode(object), now: now)
+    }
+
     @Test func replyId() {
         #expect(CodexParser.replyId(Data(#"{"id":1,"result":{}}"#.utf8)) == 1)
         #expect(CodexParser.replyId(Data(#"{"method":"remoteControl/status/changed","params":{}}"#.utf8)) == nil)
@@ -172,9 +184,9 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(reading.plan == "Antigravity")
         #expect(reading.windows.map(\.kind) == [.session, .weekly])
         let week = try #require(reading.windows.first { $0.kind == .weekly })
-        #expect(week.remaining == 0.1364)
+        #expect(TextStyle.percent(week.remaining) == "13%")
         #expect(week.resetsAt == ISO8601DateFormatter().date(from: "2026-12-03T10:29:30Z"))
-        #expect(reading.windows.first { $0.kind == .session }?.remaining == 0.8914)
+        #expect(TextStyle.percent(reading.windows.first { $0.kind == .session }!.remaining) == "89%")
     }
 
     @Test func resetIn1970IsNil() throws {
@@ -215,6 +227,36 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         var noCommand = base
         noCommand["command"] = nil
         #expect(AntigravityParser.usage(try encode(noCommand), exitCode: 0, stderr: "", now: now) == .failure(.guardTripped))
+    }
+
+    @Test func unconfirmedCountersTripTheGuard() throws {
+        let base = try fixtureObject("agy-usage.json")
+        var missingTurns = base
+        missingTurns["num_turns"] = nil
+        #expect(AntigravityParser.usage(try encode(missingTurns), exitCode: 0, stderr: "", now: now) == .failure(.guardTripped))
+        let nullTokens = setting(base, ["usage", "total_tokens"], nil)
+        #expect(AntigravityParser.usage(try encode(nullTokens), exitCode: 0, stderr: "", now: now) == .failure(.guardTripped))
+        let textTurns = setting(base, ["num_turns"], "0")
+        #expect(AntigravityParser.usage(try encode(textTurns), exitCode: 0, stderr: "", now: now) == .failure(.guardTripped))
+    }
+
+    @Test func turnReportedWithFailingExitStillTripsTheGuard() throws {
+        let turned = setting(try fixtureObject("agy-usage.json"), ["num_turns"], 1)
+        #expect(AntigravityParser.usage(try encode(turned), exitCode: 1, stderr: "", now: now) == .failure(.guardTripped))
+    }
+
+    @Test func almostFullIsNotHundred() throws {
+        var object = try fixtureObject("agy-usage.json")
+        var command = object["command"] as! [String: Any]
+        var data = command["data"] as! [String: Any]
+        var groups = data["groups"] as! [[String: Any]]
+        var buckets = groups[0]["buckets"] as! [[String: Any]]
+        buckets[0]["remaining_fraction"] = 0.99999
+        buckets[1]["remaining_fraction"] = 0.000001
+        groups[0]["buckets"] = buckets; data["groups"] = groups; command["data"] = data; object["command"] = command
+        let reading = try AntigravityParser.usage(encode(object), exitCode: 0, stderr: "", now: now).get()
+        #expect(TextStyle.percent(reading.windows.first { $0.kind == .weekly }!.remaining) == "99%")
+        #expect(reading.windows.first { $0.kind == .session }!.remaining > 0)
     }
 
     @Test func failures() throws {

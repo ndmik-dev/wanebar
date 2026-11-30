@@ -1,0 +1,9 @@
+# Gate 1 (Codex, tasks 1–7, 73dddd4..5db0900)
+
+1. Antigravity guard passed missing/null/non-numeric counters, and a reported turn with a non-zero exit returned `exited` before the post-check. — fixed: post-check runs first on any JSON stdout and requires numeric zeros (SPEC §3.4); tests `unconfirmedCountersTripTheGuard`, `turnReportedWithFailingExitStillTripsTheGuard`.
+2. After `guardTripped` a new `wane` run started the provider again. — fixed: pause persisted in `state.json`, honoured by `Snapshot.fetch(_:paused:)`, lifted by `wane --resume`; test `trippedProviderIsNotAskedAgainAcrossRuns`.
+3. Unbounded line queue (also in collect mode); queued lines returned past the deadline; a busy reader could delay timers on the same queue. — fixed: no line queue in collect mode, queue capped at 4 MB, deadline checked first, one read per event, timers on their own queue; test `floodOfShortLinesStillTimesOut`.
+4. Ctrl-C during an ongoing terminate could exit before SIGKILL. — fixed: second `terminate` waits for the first; CLI Ctrl-C sends SIGKILL to every group at once; tests `secondTerminateWaitsForTheFirst`, `killAllIsImmediate`; checked live: exit 130, no CLI left.
+5. Writes outside Application Support: per-call cwd in `$TMPDIR`, spike PNG dump. — partly: SPEC §1.4 now allows the per-call temp directories (removed after each call; an empty cwd keeps project settings away from the CLIs). The PNG dump is Task 1 spike code and goes away with the spike in Task 9.
+6. `Int(Double)` traps on `id: 1e20` / `windowDurationMins: 1e20`; `300.5` read as 5h. — fixed: validated integers, exact duration match, plausible date range (SPEC §2); test `absurdNumbersDoNotCrashOrMislabel`. Confirmed the trap with a one-line Swift script first.
+7. `remaining_fraction 0.99999` showed 100%. — fixed: 6-decimal rounding that never reaches 0 or 1 from inside (SPEC §2); test `almostFullIsNotHundred`.

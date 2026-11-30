@@ -33,8 +33,8 @@ public struct TextStyle: Sendable {
         case .session: return "5h"
         case .weekly: return "Week"
         case .other:
-            guard let duration, duration > 0 else { return "Other" }
-            let minutes = Int((duration / 60).rounded())
+            guard let duration, duration > 0, let minutes = Int(exactly: (duration / 60).rounded()),
+                  minutes < 1_000_000 else { return "Other" }
             if minutes % 1440 == 0 && minutes > 1440 { return "\(minutes / 1440)d" }
             if minutes % 60 == 0 { return "\(minutes / 60)h" }
             return "\(minutes)m"

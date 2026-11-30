@@ -14,13 +14,17 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(Window.remaining(fromUsedPercent: 0) == 1)
         #expect(Window.remaining(fromUsedPercent: 140) == 0)
         #expect(Window.remaining(fromUsedPercent: -3) == 1)
-        #expect(Window.remaining(fromUsedPercent: 33.333) == 0.6667)
+        #expect(abs(Window.remaining(fromUsedPercent: 33.333) - 0.66667) < 1e-9)
+        #expect(Window.remaining(fromUsedPercent: 0.0001) < 1)
     }
 
     @Test func fractionIsClamped() {
         #expect(Window.remaining(fraction: 1.2) == 1)
         #expect(Window.remaining(fraction: -0.1) == 0)
-        #expect(Window.remaining(fraction: 0.13641457259655) == 0.1364)
+        #expect(abs(Window.remaining(fraction: 0.13641457259655) - 0.136415) < 1e-9)
+        #expect(Window.remaining(fraction: 0.99999) < 1)
+        #expect(Window.remaining(fraction: 0.9999999) < 1)
+        #expect(Window.remaining(fraction: 0.0000001) > 0)
     }
 }
 

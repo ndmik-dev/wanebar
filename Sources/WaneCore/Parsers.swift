@@ -12,7 +12,26 @@ enum JSON {
         return double.isFinite ? double : nil
     }
 
+    /// A whole number that fits in Int; nil for fractions, huge values and non-numbers.
+    static func int(_ value: Any?) -> Int? {
+        guard let double = number(value), double == double.rounded(), abs(double) < 1e15 else { return nil }
+        return Int(double)
+    }
+
+    /// Dates outside 2000…2200 are treated as missing (1970 placeholders, nonsense values).
+    static func plausible(_ date: Date) -> Date? {
+        (946_684_800...7_258_118_400).contains(date.timeIntervalSince1970) ? date : nil
+    }
+
+    static func date(unix value: Any?) -> Date? {
+        number(value).flatMap { plausible(Date(timeIntervalSince1970: $0)) }
+    }
+
     static func date(iso value: Any?) -> Date? {
+        isoDate(value).flatMap(plausible)
+    }
+
+    private static func isoDate(_ value: Any?) -> Date? {
         guard let text = value as? String else { return nil }
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -81,8 +100,7 @@ public enum ClaudeParser {
 
 public enum CodexParser {
     public static func replyId(_ line: Data) -> Int? {
-        guard let object = JSON.object(line), let id = JSON.number(object["id"]) else { return nil }
-        return Int(id)
+        JSON.object(line).flatMap { JSON.int($0["id"]) }
     }
 
     public static func isError(_ line: Data) -> Bool {
@@ -99,13 +117,9 @@ public enum CodexParser {
         var windows: [Window] = []
         for key in ["primary", "secondary"] {
             guard let window = limits[key] as? [String: Any], let used = JSON.number(window["usedPercent"]) else { continue }
-            let minutes = JSON.number(window["windowDurationMins"])
-            let kind: WindowKind = switch minutes.map({ Int($0) }) {
-            case 300: .session
-            case 10080: .weekly
-            default: .other
-            }
-            let resetsAt = JSON.number(window["resetsAt"]).map { Date(timeIntervalSince1970: $0) }
+            let minutes = JSON.number(window["windowDurationMins"]).flatMap { $0 > 0 && $0 < 1e7 ? $0 : nil }
+            let kind: WindowKind = minutes == 300 ? .session : minutes == 10080 ? .weekly : .other
+            let resetsAt = JSON.date(unix: window["resetsAt"])
             windows.append(Window(kind: kind, remaining: Window.remaining(fromUsedPercent: used),
                                   resetsAt: resetsAt, duration: minutes.map { $0 * 60 }))
         }
@@ -125,17 +139,20 @@ public enum AntigravityParser {
     }
 
     public static func usage(_ stdout: Data, exitCode: Int32, stderr: String, now: Date) -> Result<Reading, FetchError> {
-        guard exitCode == 0 else {
-            let text = stderr + String(decoding: stdout.suffix(4096), as: UTF8.self)
-            return .failure(mentionsAuth(text) || text.lowercased().contains("authentication required") ? .signedOut : .exited)
+        guard let object = JSON.object(stdout) else {
+            guard exitCode == 0 else {
+                let text = stderr + String(decoding: stdout.suffix(4096), as: UTF8.self)
+                return .failure(mentionsAuth(text) || text.lowercased().contains("authentication required") ? .signedOut : .exited)
+            }
+            return .failure(.malformed)
         }
-        guard let object = JSON.object(stdout) else { return .failure(.malformed) }
-        // Post-check (SPEC §3.4): this must have been the /usage command, with no model turn.
+        // Post-check (SPEC §3.4), before anything else: the /usage command ran, and the CLI
+        // confirms zero turns and zero tokens. Missing or non-numeric counters do not confirm it.
         let command = object["command"] as? [String: Any]
-        let turns = JSON.number(object["num_turns"]) ?? 0
-        let tokens = JSON.number((object["usage"] as? [String: Any])?["total_tokens"]) ?? 0
+        let turns = JSON.number(object["num_turns"])
+        let tokens = JSON.number((object["usage"] as? [String: Any])?["total_tokens"])
         guard command?["name"] as? String == "usage", turns == 0, tokens == 0 else { return .failure(.guardTripped) }
-        guard object["status"] as? String == "SUCCESS" else { return .failure(.exited) }
+        guard exitCode == 0, object["status"] as? String == "SUCCESS" else { return .failure(.exited) }
 
         let groups = (command?["data"] as? [String: Any])?["groups"] as? [[String: Any]] ?? []
         let gemini = groups.first { ($0["name"] as? String)?.hasPrefix("Gemini") == true }
@@ -147,8 +164,7 @@ public enum AntigravityParser {
             case "weekly": (.weekly, 7 * 86400)
             default: (.other, nil)
             }
-            var resetsAt = JSON.date(iso: bucket["reset_time"])
-            if let date = resetsAt, date.timeIntervalSince1970 < 365 * 86400 { resetsAt = nil }
+            let resetsAt = JSON.date(iso: bucket["reset_time"])
             windows.append(Window(kind: kind, remaining: Window.remaining(fraction: fraction),
                                   resetsAt: resetsAt, duration: duration))
         }

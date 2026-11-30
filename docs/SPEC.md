@@ -21,8 +21,9 @@ are sample data.
 3a. A model turn must never happen by accident. Antigravity gets three guards
    (§3.4): a settings pre-check, a forced setting, and a post-check that
    pauses Gemini if the CLI ever reports a turn or tokens.
-4. Wane writes only inside `~/Library/Application Support/Wane/` and its own
-   `UserDefaults`. Outside the CLIs themselves it reads only
+4. Wane writes only inside `~/Library/Application Support/Wane/`, its own
+   `UserDefaults`, and the empty per-call working directories of §3.1 under
+   `$TMPDIR`, each removed when its call ends. Outside the CLIs themselves it reads only
    `~/.t3/tools/antigravity-acp/…/active.json`, the listing of
    `~/.t3/userdata/providers/antigravity/`, and the two Antigravity
    `settings.json` files of §3.4 (only the `disableSlashCommands` key).
@@ -49,8 +50,14 @@ ProviderState { lastGood: Reading?, error: FetchError?, errorAt: Date?, nextAtte
 
 `remaining` is the fraction left, clamped to 0…1, everywhere in the code and
 the UI. "Used" values from a CLI are converted once, in the parser, as
-`(100 - used) / 100` and rounded to 4 decimals, so `used = 80` is exactly
-20% left, not 19.99…%. A reading with no valid window is `noWindows`.
+`(100 - used) / 100` and rounded to 6 decimals, so `used = 80` is exactly
+20% left, not 19.99…%. Rounding never turns a value strictly between 0 and
+1 into 0 or 1 (0.99999 stays below 100%). A reading with no valid window is `noWindows`.
+
+Numbers from a CLI are validated before use: whole-number fields (JSON-RPC
+`id`) must be integral and in range; durations must be positive and under
+10⁷ minutes, and match 300 or 10080 exactly to count as session or weekly;
+dates outside 2000–2200 are treated as missing.
 
 Window identity: `provider/kind/durationMinutes`. Cycle: `resetsAt` rounded
 to the nearest minute (Claude's `resets_at` jitters by fractions of a second
@@ -169,10 +176,15 @@ file setting. So:
    and `~/.gemini/antigravity-cli/settings.json` (each if present). Any
    `"disableSlashCommands": true` → `slashCommandsDisabled`, no call.
 2. Force: pass `--settings '{"disableSlashCommands":false}'` as above.
-3. Post-check: the answer must have `command.name == "usage"`,
-   `num_turns == 0` and `usage.total_tokens == 0`. Otherwise →
-   `guardTripped`: Gemini is paused (no more calls) until the owner turns it
-   back on in Settings, and the popover says why.
+3. Post-check, whenever stdout is a JSON object and before the exit code is
+   considered: the answer must have `command.name == "usage"` and numeric
+   `num_turns == 0` and `usage.total_tokens == 0`. Missing, null or
+   non-numeric counters do not confirm it. Otherwise → `guardTripped`.
+
+A tripped guard pauses that provider (Claude's cost check too): it is not
+started again, by the app or the `wane` CLI, until the owner resumes it in
+Settings or with `wane --resume <provider>`. The pause is stored in
+`state.json`.
 
 From `command.data.groups[]`, only the group whose `name` starts with
 "Gemini" (the "Claude and GPT models" group is third-party quota inside
@@ -328,8 +340,9 @@ parsers, process runner, providers, pace, scheduler, ledger), `WaneApp`
 
 The `wane` CLI: `wane` prints one line per window
 (`Codex  Week  58%  resets Fri 10:20 pm  slightly ahead of pace`);
-`wane --json` prints the readings and errors as JSON. Exit 0 if at least one
-provider answered.
+`wane --json` prints the readings and error codes as JSON;
+`wane --resume <provider>` lifts a guard pause. Exit 0 if at least one
+provider answered. Ctrl-C kills the CLIs' process groups at once.
 
 ## 9. Later, not in plan 1
 

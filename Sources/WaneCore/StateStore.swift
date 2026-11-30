@@ -1,0 +1,75 @@
+import Foundation
+
+/// What survives a relaunch, in `~/Library/Application Support/Wane/state.json` (SPEC §4).
+public struct PersistedState: Codable, Sendable, Equatable {
+    /// Providers stopped by a tripped guard; they stay stopped until the owner resumes them.
+    public var paused: Set<Provider> = []
+
+    public init(paused: Set<Provider> = []) {
+        self.paused = paused
+    }
+}
+
+public struct StateStore: Sendable {
+    public var url: URL
+
+    public init(url: URL) {
+        self.url = url
+    }
+
+    public static var standard: StateStore {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return StateStore(url: support.appendingPathComponent("Wane/state.json"))
+    }
+
+    /// A missing or unreadable file is an empty state; it is replaced on the next save.
+    public func load() -> PersistedState {
+        guard let data = try? Data(contentsOf: url),
+              let state = try? JSONDecoder.wane.decode(PersistedState.self, from: data) else { return PersistedState() }
+        return state
+    }
+
+    public func save(_ state: PersistedState) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder.wane.encode(state).write(to: url, options: .atomic)
+    }
+}
+
+extension JSONEncoder {
+    static var wane: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+}
+
+extension JSONEncoder {
+    public static var waneCLI: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return encoder
+    }
+}
+
+extension JSONDecoder {
+    static var wane: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+}
+
+extension Snapshot {
+    /// Asks every provider that is not paused; a paused one reports `guardTripped` without running.
+    /// Returns the snapshot and the paused set including any guard that tripped now.
+    public static func fetch(_ providers: [any UsageProvider], paused: Set<Provider>) async -> (Snapshot, Set<Provider>) {
+        var snapshot = await fetch(providers.filter { !paused.contains($0.provider) })
+        for provider in paused where providers.contains(where: { $0.provider == provider }) {
+            snapshot.errors[provider] = .guardTripped
+        }
+        let tripped = snapshot.errors.filter { $0.value.pausesProvider }.map(\.key)
+        return (snapshot, paused.union(tripped))
+    }
+}

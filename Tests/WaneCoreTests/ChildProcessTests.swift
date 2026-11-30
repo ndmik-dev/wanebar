@@ -31,7 +31,7 @@ private func soon(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(s
 
 @Suite(.serialized) struct ChildProcessTests {
     @Test func readsLinesAndEOF() async throws {
-        let child = try ChildProcess.launch(spec(try fakeExecutable("echo one\nprintf 'two\\n\\n'\nprintf 'half'\n")))
+        let child = try ChildProcess.launch(spec(try fakeExecutable("echo one\nprintf 'two\\n\\n'\nprintf 'half'\n"), interactive: true))
         #expect(await child.nextLine(until: soon(5)) == .line(Data("one".utf8)))
         #expect(await child.nextLine(until: soon(5)) == .line(Data("two".utf8)))
         // The unterminated "half" is not a line.
@@ -59,7 +59,7 @@ private func soon(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(s
     }
 
     @Test func silentExitIsEOF() async throws {
-        let child = try ChildProcess.launch(spec(try fakeExecutable("exit 3\n")))
+        let child = try ChildProcess.launch(spec(try fakeExecutable("exit 3\n"), interactive: true))
         #expect(await child.nextLine(until: soon(5)) == .eof)
         let collected = await child.collect(until: soon(5))
         #expect(collected?.exitStatus == 3)
@@ -69,14 +69,14 @@ private func soon(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(s
     @Test func hugeLineIsDroppedAndNextLineStillArrives() async throws {
         // 20 MB without a newline, then a normal line.
         let child = try ChildProcess.launch(spec(try fakeExecutable(
-            "head -c 20000000 /dev/zero | tr '\\0' 'x'\necho\necho ok\n")))
+            "head -c 20000000 /dev/zero | tr '\\0' 'x'\necho\necho ok\n"), interactive: true))
         #expect(await child.nextLine(until: soon(10)) == .line(Data("ok".utf8)))
         await child.terminate(grace: 0.3)
     }
 
     @Test func stderrFloodDoesNotBlockStdout() async throws {
         let child = try ChildProcess.launch(spec(try fakeExecutable(
-            "head -c 5000000 /dev/zero | tr '\\0' 'e' >&2\necho reply\n")))
+            "head -c 5000000 /dev/zero | tr '\\0' 'e' >&2\necho reply\n"), interactive: true))
         #expect(await child.nextLine(until: soon(10)) == .line(Data("reply".utf8)))
         #expect(child.stderrText.count <= ChildProcess.stderrTailSize)
         await child.terminate(grace: 0.3)
@@ -155,6 +155,37 @@ private func soon(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(s
         await registry.terminateAll(grace: 0.3)
         for child in children { #expect(await groupIsGone(child.processGroup)) }
         #expect(registry.livePIDs.isEmpty)
+    }
+
+    @Test func floodOfShortLinesStillTimesOut() async throws {
+        // Endless lines that never match: the deadline must still end the wait.
+        let child = try ChildProcess.launch(spec(try fakeExecutable("yes '{\"type\":\"noise\"}'\n"), interactive: true))
+        let deadline = soon(0.5)
+        var result = LineEvent.eof
+        repeat { result = await child.nextLine(until: deadline) } while result != .timedOut && result != .eof
+        #expect(result == .timedOut)
+        #expect(Date().timeIntervalSince(deadline) < 1)
+        await child.terminate(grace: 0.3)
+        #expect(await groupIsGone(child.processGroup))
+    }
+
+    @Test func secondTerminateWaitsForTheFirst() async throws {
+        let child = try ChildProcess.launch(spec(try fakeExecutable("trap '' TERM\nwhile true; do sleep 1; done\n")))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        async let first: Void = child.terminate(grace: 0.4)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await child.terminate(grace: 0.4)
+        // The second call returned, so the group must already be gone, not merely signalled.
+        #expect(kill(-child.processGroup, 0) == -1)
+        await first
+    }
+
+    @Test func killAllIsImmediate() async throws {
+        let registry = ChildRegistry()
+        let child = try ChildProcess.launch(spec(try fakeExecutable("trap '' TERM\nsleep 30\n")), registry: registry)
+        registry.killAll()
+        #expect(await groupIsGone(child.processGroup))
+        await child.terminate(grace: 0.1)
     }
 
     @Test func missingExecutable() {

@@ -41,6 +41,10 @@ public final class ChildProcess: @unchecked Sendable {
 
     private let lock = NSLock()
     private let queue = DispatchQueue(label: "wane.child")
+    /// Deadlines fire here, so a child flooding stdout cannot hold them back.
+    private let timers = DispatchQueue(label: "wane.child.timers")
+    /// Only interactive children are read as lines; collected children keep raw, capped stdout.
+    private let keepsLines: Bool
     private var stdinFD: Int32
     private var stdoutSource: DispatchSourceRead?
     private var stderrSource: DispatchSourceRead?
@@ -50,6 +54,7 @@ public final class ChildProcess: @unchecked Sendable {
     private var partial = Data()
     private var droppingLongLine = false
     private var lines: [Data] = []
+    private var queuedBytes = 0
     private var stdoutClosed = false
     private var collected = Data()
     private var collectedOverflow = false
@@ -59,6 +64,7 @@ public final class ChildProcess: @unchecked Sendable {
     private var exitWaiters: [OnceBox] = []
     private var waiterSerial = 0
     private var terminated = false
+    private var termination: Task<Void, Never>?
 
     public static func launch(_ spec: ProcessSpec, registry: ChildRegistry = .shared) throws -> ChildProcess {
         guard FileManager.default.isExecutableFile(atPath: spec.executable.path) else { throw SpawnError.notExecutable }
@@ -105,13 +111,14 @@ public final class ChildProcess: @unchecked Sendable {
             _ = fcntl(stdinPipe[1], F_SETNOSIGPIPE, 1)
         }
         let child = ChildProcess(pid: pid, stdin: stdinPipe[1], stdout: stdoutPipe[0], stderr: stderrPipe[0], cwd: cwd,
-                                 registry: registry)
+                                 registry: registry, keepsLines: spec.interactive)
         registry.add(child)
         return child
     }
 
-    private init(pid: pid_t, stdin: Int32, stdout: Int32, stderr: Int32, cwd: URL, registry: ChildRegistry) {
+    private init(pid: pid_t, stdin: Int32, stdout: Int32, stderr: Int32, cwd: URL, registry: ChildRegistry, keepsLines: Bool) {
         self.pid = pid
+        self.keepsLines = keepsLines
         self.registry = registry
         self.stdinFD = stdin
         self.workingDirectory = cwd
@@ -129,13 +136,11 @@ public final class ChildProcess: @unchecked Sendable {
     private func makeReader(_ fd: Int32, _ handle: @escaping (Data?) -> Void) -> DispatchSourceRead {
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
+        // One read per event: the source fires again while data is pending, and other work on the queue gets a turn.
         source.setEventHandler {
-            while true {
-                let count = read(fd, &buffer, buffer.count)
-                if count > 0 { handle(Data(buffer[0..<count])); continue }
-                if count == 0 || (errno != EAGAIN && errno != EINTR) { handle(nil); source.cancel() }
-                return
-            }
+            let count = read(fd, &buffer, buffer.count)
+            if count > 0 { handle(Data(buffer[0..<count])); return }
+            if count == 0 || (errno != EAGAIN && errno != EINTR) { handle(nil); source.cancel() }
         }
         source.setCancelHandler { close(fd) }
         source.resume()
@@ -155,7 +160,11 @@ public final class ChildProcess: @unchecked Sendable {
             waiter?.resume(returning: .eof)
             return
         }
-        if collected.count + data.count <= Self.maxCollected { collected.append(data) } else { collectedOverflow = true }
+        guard keepsLines else {
+            if collected.count + data.count <= Self.maxCollected { collected.append(data) } else { collectedOverflow = true }
+            lock.unlock()
+            return
+        }
         var start = data.startIndex
         while let newline = data[start...].firstIndex(of: 0x0A) {
             let piece = data[start..<newline]
@@ -163,7 +172,11 @@ public final class ChildProcess: @unchecked Sendable {
                 droppingLongLine = false
             } else if partial.count + piece.count <= Self.maxLine {
                 let line = partial + piece
-                if !line.isEmpty { lines.append(line) }
+                // Bounded queue: lines past the cap are dropped; the caller's deadline still ends the wait.
+                if !line.isEmpty && queuedBytes + line.count <= Self.maxCollected {
+                    lines.append(line)
+                    queuedBytes += line.count
+                }
             }
             partial = Data()
             start = data.index(after: newline)
@@ -173,7 +186,7 @@ public final class ChildProcess: @unchecked Sendable {
             if partial.count + rest.count > Self.maxLine { partial = Data(); droppingLongLine = true } else { partial.append(rest) }
         }
         var delivery: (CheckedContinuation<LineEvent, Never>, Data)?
-        if !lines.isEmpty, let waiter = takeLineWaiter() { delivery = (waiter, lines.removeFirst()) }
+        if !lines.isEmpty, let waiter = takeLineWaiter() { delivery = (waiter, popLine()) }
         lock.unlock()
         if let (waiter, line) = delivery { waiter.resume(returning: .line(line)) }
     }
@@ -186,6 +199,12 @@ public final class ChildProcess: @unchecked Sendable {
         lock.unlock()
     }
 
+    private func popLine() -> Data {
+        let line = lines.removeFirst()
+        queuedBytes -= line.count
+        return line
+    }
+
     private func takeLineWaiter() -> CheckedContinuation<LineEvent, Never>? {
         defer { lineWaiter = nil }
         return lineWaiter?.continuation
@@ -194,9 +213,13 @@ public final class ChildProcess: @unchecked Sendable {
     /// The next complete stdout line, `.eof` once stdout closed, or `.timedOut` at the deadline.
     public func nextLine(until deadline: Date) async -> LineEvent {
         await withCheckedContinuation { continuation in
+            if Date() >= deadline {
+                continuation.resume(returning: .timedOut)
+                return
+            }
             lock.lock()
             if !lines.isEmpty {
-                let line = lines.removeFirst()
+                let line = popLine()
                 lock.unlock()
                 continuation.resume(returning: .line(line))
                 return
@@ -210,7 +233,7 @@ public final class ChildProcess: @unchecked Sendable {
             let id = waiterSerial
             lineWaiter = (id, continuation)
             lock.unlock()
-            queue.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) { [weak self] in
+            timers.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) { [weak self] in
                 guard let self else { return }
                 self.lock.lock()
                 guard let waiter = self.lineWaiter, waiter.id == id else { self.lock.unlock(); return }
@@ -275,7 +298,7 @@ public final class ChildProcess: @unchecked Sendable {
             let box = OnceBox(continuation)
             exitWaiters.append(box)
             lock.unlock()
-            queue.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) { box.resume(false) }
+            timers.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) { box.resume(false) }
         }
         return exited
     }
@@ -299,15 +322,23 @@ public final class ChildProcess: @unchecked Sendable {
     }
 
     /// SIGTERM to the group, SIGKILL after `grace`, reap, close pipes, remove the working directory.
+    /// A second caller waits for the first one to finish.
     public func terminate(grace: TimeInterval = 2) async {
-        let (already, fd, waiter) = lock.withLock {
-            let state = (terminated, stdinFD, takeLineWaiter())
+        let task: Task<Void, Never> = lock.withLock {
+            if let termination { return termination }
+            let fd = stdinFD
+            let waiter = takeLineWaiter()
             terminated = true
             stdinFD = -1
-            return state
+            let task = Task { await self.stop(stdin: fd, waiter: waiter, grace: grace) }
+            termination = task
+            return task
         }
+        await task.value
+    }
+
+    private func stop(stdin fd: Int32, waiter: CheckedContinuation<LineEvent, Never>?, grace: TimeInterval) async {
         waiter?.resume(returning: .eof)
-        if already { return }
         if fd >= 0 { close(fd) }
 
         if !(await waitForExit(until: Date())) {
@@ -358,6 +389,11 @@ public final class ChildRegistry: @unchecked Sendable {
     public var livePIDs: [pid_t] {
         lock.lock(); defer { lock.unlock() }
         return Array(children.keys)
+    }
+
+    /// Immediate SIGKILL to every live group, for an exit that cannot wait (Ctrl-C in the CLI).
+    public func killAll() {
+        for pid in livePIDs { kill(-pid, SIGKILL) }
     }
 
     public func terminateAll(grace: TimeInterval = 2) async {
