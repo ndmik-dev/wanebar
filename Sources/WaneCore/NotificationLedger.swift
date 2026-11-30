@@ -1,0 +1,76 @@
+import Foundation
+
+public struct NotificationEvent: Equatable, Sendable {
+    public var title: String
+    public var body: String
+    /// Ledger keys this event settles; written only after the notification was scheduled.
+    public var keys: [String]
+}
+
+/// Which notifications already fired (SPEC §7). Keys: `windowIdentity/cycle/threshold` or `…/back`.
+public struct NotificationLedger: Codable, Sendable, Equatable {
+    public var fired: [String: Date] = [:]
+
+    public init() {}
+
+    public mutating func record(_ event: NotificationEvent, at date: Date) {
+        for key in event.keys { fired[key] = date }
+    }
+
+    public mutating func prune(now: Date) {
+        fired = fired.filter { now.timeIntervalSince($0.value) <= 8 * 86400 }
+    }
+
+    /// Notifications for the step from `previous` to `current`. Nothing without a previous reading.
+    public func events(previous: Reading?, current: Reading, thresholds: [Double], now: Date,
+                       style: TextStyle) -> [NotificationEvent] {
+        guard let previous, !thresholds.isEmpty else { return [] }
+        var events: [NotificationEvent] = []
+        for window in current.windows {
+            let id = window.identity(current.provider)
+            guard let before = previous.windows.first(where: { $0.identity(previous.provider) == id }) else { continue }
+            let name = "\(current.provider.name) \(Self.windowName(window))"
+            let cycle = window.cycle.map(String.init) ?? "none"
+
+            if window.cycle == before.cycle {
+                let crossed = thresholds.filter {
+                    !Threshold.isAtOrBelow(before.remaining, $0) && Threshold.isAtOrBelow(window.remaining, $0)
+                }
+                let keys = crossed.map { "\(id)/\(cycle)/\($0)" }.filter { fired[$0] == nil }
+                guard let lowest = crossed.min(), fired["\(id)/\(cycle)/\(lowest)"] == nil else { continue }
+                events.append(NotificationEvent(title: "\(name) at \(TextStyle.percent(window.remaining))",
+                                                body: Self.crossingBody(window, now: now, style: style), keys: keys))
+            } else if let newReset = window.resetsAt, let oldReset = before.resetsAt, newReset > oldReset,
+                      window.remaining > before.remaining {
+                let oldCycle = before.cycle.map(String.init) ?? "none"
+                let hadCrossed = thresholds.contains { fired["\(id)/\(oldCycle)/\($0)"] != nil }
+                let key = "\(id)/\(oldCycle)/back"
+                guard hadCrossed, fired[key] == nil else { continue }
+                events.append(NotificationEvent(
+                    title: "\(name) window is back",
+                    body: "\(TextStyle.percent(window.remaining)) now. It was at \(TextStyle.percent(before.remaining)) before the reset.",
+                    keys: [key]))
+            }
+        }
+        return events
+    }
+
+    private static func windowName(_ window: Window) -> String {
+        switch window.kind {
+        case .session: "5h"
+        case .weekly: "weekly"
+        case .other: TextStyle.label(kind: .other, duration: window.duration)
+        }
+    }
+
+    private static func crossingBody(_ window: Window, now: Date, style: TextStyle) -> String {
+        guard let reset = window.resetsAt else { return "Reset time unknown." }
+        let resets = reset.timeIntervalSince(now) < 24 * 3600
+            ? "Resets in \(TextStyle.duration(max(reset.timeIntervalSince(now), 0)))."
+            : "Resets \(style.longDay(reset))."
+        if window.kind == .weekly, case .runsOut(let date) = Pace.evaluate(window, now: now).verdict {
+            return "At this pace it runs out \(style.longDay(date)) ~\(style.time(date)). \(resets)"
+        }
+        return resets
+    }
+}

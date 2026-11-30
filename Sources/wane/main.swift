@@ -39,11 +39,13 @@ interrupt.setEventHandler { @Sendable in
 }
 interrupt.resume()
 
-var state = store.load()
-let (snapshot, paused) = await Snapshot.fetch([ClaudeProvider(), CodexProvider(), GeminiProvider()], paused: state.paused)
-if paused != state.paused {
-    state.paused = paused
-    try? store.save(state)
+let pausedBefore = store.load().paused
+let (snapshot, paused) = await Snapshot.fetch([ClaudeProvider(), CodexProvider(), GeminiProvider()], paused: pausedBefore)
+if paused != pausedBefore {
+    // Reload first: the app may have written readings or its notification ledger meanwhile.
+    var latest = store.load()
+    latest.paused.formUnion(paused)
+    try? store.save(latest)
 }
 if arguments.contains("--json") {
     let encoder = JSONEncoder.waneCLI

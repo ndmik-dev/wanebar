@@ -35,7 +35,13 @@ final class AppModel {
     // Sample mode never writes the owner's preferences.
     var compact: Bool { didSet { if !sample { defaults.set(compact, forKey: "compact") } } }
     var numberRule: NumberRule { didSet { if !sample { defaults.set(numberRule.rawValue, forKey: "numberRule") } } }
-    var notifyRule: NotifyRule { didSet { if !sample { defaults.set(notifyRule.rawValue, forKey: "notifyRule") } } }
+    var notifyRule: NotifyRule {
+        didSet {
+            guard !sample else { return }
+            defaults.set(notifyRule.rawValue, forKey: "notifyRule")
+            if notifyRule != .off { notifier.requestPermission() }
+        }
+    }
     var intervalMinutes: Int {
         didSet {
             if !sample { defaults.set(intervalMinutes, forKey: "intervalMinutes") }
@@ -48,6 +54,7 @@ final class AppModel {
     private(set) var launchAtLoginError: String?
 
     @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let notifier = Notifier()
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
 
@@ -69,11 +76,22 @@ final class AppModel {
                                stateStore: .standard, interval: TimeInterval(minutes * 60))
             let disabled = Set((defaults.stringArray(forKey: "disabledProviders") ?? []).compactMap(Provider.init))
             store.enabled = Set(Provider.allCases).subtracting(disabled)
+            store.onReading = { [weak self] previous, current in self?.notify(previous: previous, current: current) }
+        }
+    }
+
+    private func notify(previous: Reading?, current: Reading) {
+        let events = store.notificationEvents(previous: previous, current: current, thresholds: notifyRule.thresholds)
+        for event in events {
+            Task {
+                if await notifier.deliver(event) { store.markNotified(event) }
+            }
         }
     }
 
     func start() {
         guard !sample, timer == nil else { return }
+        if notifyRule != .off { notifier.requestPermission() }
         Task { await store.refresh(.launch) }
         // A light tick: the store decides who is due; the clock keeps "2m ago" honest.
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in

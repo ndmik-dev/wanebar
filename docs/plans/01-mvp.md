@@ -184,15 +184,17 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 11 — Settings and launch at login
 
-- [ ] Settings window per SPEC §6.3, opened from the gear menu (activates
+- [x] Settings window per SPEC §6.3, opened from the gear menu (activates
   the app so the window comes to front). `SMAppService.mainApp` for launch
-  at login, its state read back, not assumed.
+  at login, its state read back, not assumed. (Status is re-read whenever
+  the popover or Settings opens. Window focus and the login item in the
+  installed app: waiting for the owner's check, see Task 1 spike.)
 
 ### Task 12 — Notifications
 
-- [ ] `NotificationLedger` in `WaneCore` (SPEC §7) and delivery through
+- [x] `NotificationLedger` in `WaneCore` (SPEC §7) and delivery through
   `UNUserNotificationCenter` in the app.
-- [ ] Tests for Review focus 5, plus: first reading after launch with no
+- [x] Tests for Review focus 5, plus: first reading after launch with no
   previous one fires nothing; 21% → 4% fires one notification (5%) and
   records both thresholds; Claude's `resets_at` jitter of < 1 s is the same
   cycle; a failed `add(_:)` does not write the ledger key.
@@ -202,6 +204,6 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 - [ ] `Scripts/bundle.sh --install`; run for an hour; check that the bar
   matches `wane` output, sleep/wake triggers a refresh, and no `claude`,
   `codex` or `antigravity` child process lingers (`pgrep -fl`).
-- [ ] README: what it is, build, install, the sources it reads.
+- [x] README: what it is, build, install, the sources it reads.
 
 **Codex review gate 3** (Tasks 11–13).

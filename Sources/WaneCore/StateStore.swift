@@ -6,16 +6,19 @@ public struct PersistedState: Codable, Sendable, Equatable {
     public var paused: Set<Provider> = []
     /// The last good reading of each provider, so the bar is never blank after a relaunch.
     public var lastGood: [Provider: Reading] = [:]
+    public var ledger = NotificationLedger()
 
-    public init(paused: Set<Provider> = [], lastGood: [Provider: Reading] = [:]) {
+    public init(paused: Set<Provider> = [], lastGood: [Provider: Reading] = [:], ledger: NotificationLedger = NotificationLedger()) {
         self.paused = paused
         self.lastGood = lastGood
+        self.ledger = ledger
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         paused = try container.decodeIfPresent(Set<Provider>.self, forKey: .paused) ?? []
         lastGood = try container.decodeIfPresent([Provider: Reading].self, forKey: .lastGood) ?? [:]
+        ledger = try container.decodeIfPresent(NotificationLedger.self, forKey: .ledger) ?? NotificationLedger()
     }
 }
 

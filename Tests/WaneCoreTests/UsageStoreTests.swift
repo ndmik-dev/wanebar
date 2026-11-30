@@ -191,3 +191,37 @@ private func tempStore() -> StateStore {
         #expect(text.contains("\"claude\""))
     }
 }
+
+@MainActor
+@Suite struct StoreNotificationTests {
+    @Test func ledgerSurvivesRelaunchSoNothingRepeats() async throws {
+        let clock = Clock()
+        let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-store-\(UUID().uuidString)/state.json"))
+        let reset = clock.now.addingTimeInterval(3 * 86400)
+        func gemini(_ remaining: Double) -> Result<Reading, FetchError> {
+            .success(Reading(provider: .gemini, plan: nil, windows: [
+                Window(kind: .weekly, remaining: remaining, resetsAt: reset, duration: 7 * 86400)], fetchedAt: clock.now))
+        }
+        var fired: [String] = []
+        let first = UsageStore(providers: [ScriptedProvider(.gemini, [gemini(0.3), gemini(0.18)])], stateStore: state,
+                               interval: 300, now: { clock.now })
+        first.onReading = { previous, current in
+            for event in first.notificationEvents(previous: previous, current: current, thresholds: [0.2, 0.05]) {
+                fired.append(event.title)
+                first.markNotified(event)
+            }
+        }
+        await first.refresh(.launch)
+        await first.refresh(.manual)
+        #expect(fired == ["Gemini weekly at 18%"])
+
+        // Relaunch: the previous reading (18%) and the ledger come from disk.
+        let second = UsageStore(providers: [ScriptedProvider(.gemini, [gemini(0.17)])], stateStore: state,
+                                interval: 300, now: { clock.now })
+        second.onReading = { previous, current in
+            fired += second.notificationEvents(previous: previous, current: current, thresholds: [0.2, 0.05]).map(\.title)
+        }
+        await second.refresh(.launch)
+        #expect(fired == ["Gemini weekly at 18%"])
+    }
+}

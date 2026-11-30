@@ -25,6 +25,7 @@ public final class UsageStore {
     public private(set) var states: [Provider: ProviderState] = [:]
     public private(set) var refreshing: Set<Provider> = []
     public private(set) var paused: Set<Provider>
+    public private(set) var ledger: NotificationLedger
     public var enabled: Set<Provider> = Set(Provider.allCases)
     public var interval: TimeInterval
 
@@ -45,6 +46,7 @@ public final class UsageStore {
         self.now = now
         let saved = stateStore.load()
         paused = saved.paused
+        ledger = saved.ledger
         for provider in Provider.allCases {
             states[provider] = ProviderState(lastGood: saved.lastGood[provider])
             if saved.paused.contains(provider) { states[provider]?.error = .guardTripped }
@@ -131,6 +133,17 @@ public final class UsageStore {
         save()
     }
 
+    /// Notifications due for this step (SPEC §7); record each one only after it was scheduled.
+    public func notificationEvents(previous: Reading?, current: Reading, thresholds: [Double]) -> [NotificationEvent] {
+        ledger.events(previous: previous, current: current, thresholds: thresholds, now: now(), style: TextStyle())
+    }
+
+    public func markNotified(_ event: NotificationEvent) {
+        ledger.record(event, at: now())
+        ledger.prune(now: now())
+        save()
+    }
+
     /// Replaces all state with sample data (the app's `WANE_SAMPLE=1` mode); nothing is saved.
     public func loadSample(_ states: [Provider: ProviderState], paused: Set<Provider>) {
         self.states = states
@@ -152,6 +165,6 @@ public final class UsageStore {
     private func save() {
         paused.formUnion(stateStore.load().paused)
         let lastGood = states.compactMapValues(\.lastGood)
-        try? stateStore.save(PersistedState(paused: paused, lastGood: lastGood))
+        try? stateStore.save(PersistedState(paused: paused, lastGood: lastGood, ledger: ledger))
     }
 }
