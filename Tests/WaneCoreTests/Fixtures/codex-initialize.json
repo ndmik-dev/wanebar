@@ -1,0 +1,9 @@
+{
+ "id": 1,
+ "result": {
+  "userAgent": "wane/0.172.0 (Mac OS 27.2.0; arm64) unknown (wane; 0.1)",
+  "codexHome": "/Users/example/.codex",
+  "platformFamily": "unix",
+  "platformOs": "macos"
+ }
+}
