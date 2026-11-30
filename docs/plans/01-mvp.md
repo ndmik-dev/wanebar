@@ -115,10 +115,10 @@ AppKit only for the template glyph. `wane` is a thin CLI over `WaneCore`.
 
 ### Task 6 — Binary lookup and providers
 
-- [ ] `BinaryLocator` (SPEC §3.1) and `ClaudeProvider`, `CodexProvider`,
+- [x] `Paths` lookup (SPEC §3.1) and `ClaudeProvider`, `CodexProvider`,
   `GeminiProvider`, each `fetch() async -> Result<Reading, FetchError>`.
   Claude's temporary working directory is removed afterwards.
-- [ ] Tests: fake executables that check their arguments, environment and
+- [x] Tests: fake executables that check their arguments, environment and
   the order of requests, then print the fixture; signed-out and
   not-installed paths; Antigravity pre-check with `disableSlashCommands:
   true` in either settings file never starts the binary; `guardTripped`
