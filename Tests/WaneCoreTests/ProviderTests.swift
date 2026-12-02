@@ -170,7 +170,14 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
         #expect(home.recorded(binary, "args") == GeminiProvider.arguments)
         let env = home.recorded(binary, "env")
         #expect(env.contains { $0.hasPrefix("GEMINI_HOME=") && $0.hasSuffix("/" + profile) })
-        #expect(env.contains("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1"))
+        #expect(!env.contains { $0.hasPrefix("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=") })
+    }
+
+    @Test func signedOutAnswerDoesNotPause() async throws {
+        let home = try FakeHome()
+        _ = try setUp(home, output: try fixtureLine("agy-auth-error.json"))
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.signedOut))
+        #expect(StateStore(url: home.paths.stateFile).load().paused.isEmpty)
     }
 
     @Test func profileSettingDisablingSlashCommandsBlocksTheCall() async throws {

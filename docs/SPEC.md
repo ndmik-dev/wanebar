@@ -163,7 +163,7 @@ out. `rateLimitsByLimitId`, credits and reset credits are ignored.
 ### 3.4 Gemini — Antigravity `/usage`
 
 ```
-GEMINI_HOME=<profile> AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 \
+GEMINI_HOME=<profile> \
   <antigravity binary> -p /usage --output-format json \
   --settings '{"disableSlashCommands":false}'
 ```
@@ -183,9 +183,17 @@ file setting. So:
    `"disableSlashCommands": true` → `slashCommandsDisabled`, no call.
 2. Force: pass `--settings '{"disableSlashCommands":false}'` as above.
 3. Post-check, whenever stdout is a JSON object and before the exit code is
-   considered: the answer must have `command.name == "usage"` and numeric
-   `num_turns == 0` and `usage.total_tokens == 0`. Missing, null or
-   non-numeric counters do not confirm it. Otherwise → `guardTripped`.
+   considered: the answer must have numeric `num_turns == 0` and
+   `usage.total_tokens == 0`. Missing, null or non-numeric counters do not
+   confirm it → `guardTripped`. An answer with `status != "SUCCESS"` that
+   confirms both counters is an ordinary error (below), not a trip: the CLI
+   sends it without `command` when sign-in or the quota request fails. A
+   `SUCCESS` answer must also have `command.name == "usage"`, otherwise
+   `guardTripped`.
+
+No `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`: with it the CLI stopped signing in
+(2026-12-02) while the keychain token kept working, so Wane leaves the
+token store to the CLI's default.
 
 A tripped guard pauses that provider (Claude's cost check too): it is not
 started again, by the app or the `wane` CLI, until the owner resumes it in
@@ -207,8 +215,9 @@ Antigravity and is not shown). Its `buckets[]`:
 
 Duration: 5 h or 7 d by kind. Plan: always "Antigravity".
 
-Errors: non-zero exit, or `status != "SUCCESS"`. Output containing
-"authentication required" or "log in" → `signedOut`; otherwise `exited`.
+Errors: non-zero exit, or `status != "SUCCESS"`. Stderr or the answer's
+`error` mentioning sign-in ("authentication required", "log in") →
+`signedOut`; otherwise `exited`.
 Stdout that is not JSON → `malformed`. No Gemini bucket → `noWindows`.
 
 ## 4. Refresh

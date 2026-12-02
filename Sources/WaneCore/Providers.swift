@@ -214,10 +214,7 @@ public struct GeminiProvider: UsageProvider {
     public func fetch() async -> Result<Reading, FetchError> {
         guard let location = locate() else { return .failure(.notInstalled) }
         if slashCommandsDisabled(profile: location.profile) { return .failure(.slashCommandsDisabled) }
-        let env = paths.environment(for: location.binary, extra: [
-            "GEMINI_HOME": location.profile.path,
-            "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1",
-        ])
+        let env = paths.environment(for: location.binary, extra: ["GEMINI_HOME": location.profile.path])
         let spec = ProcessSpec(executable: location.binary, arguments: Self.arguments, environment: env, interactive: false)
         let deadline = Date().addingTimeInterval(timeout)
         return await withChild(provider, spec, paths: paths, until: deadline) { child in

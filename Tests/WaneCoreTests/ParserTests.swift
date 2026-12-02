@@ -245,6 +245,29 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(AntigravityParser.usage(try encode(turned), exitCode: 1, stderr: "", now: now) == .failure(.guardTripped))
     }
 
+    @Test func errorAnswerWithZeroCountersIsAnErrorNotATrip() throws {
+        let auth = try fixtureObject("agy-auth-error.json")
+        let loginPrompt = "Authentication required. Please visit the URL to log in:\n  https://accounts.google.com/o/oauth2/auth"
+        #expect(AntigravityParser.usage(try encode(auth), exitCode: 1, stderr: loginPrompt, now: now) == .failure(.signedOut))
+        #expect(AntigravityParser.usage(try encode(auth), exitCode: 1, stderr: "", now: now) == .failure(.signedOut))
+        let network = setting(auth, ["error"], #"retrieving quota summary: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary": dial tcp: lookup daily-cloudcode-pa.googleapis.com: no such host"#)
+        #expect(AntigravityParser.usage(try encode(network), exitCode: 1, stderr: "", now: now) == .failure(.exited))
+    }
+
+    @Test func errorAnswerWithUnconfirmedCountersStillTripsTheGuard() throws {
+        let auth = try fixtureObject("agy-auth-error.json")
+        let turned = setting(auth, ["num_turns"], 1)
+        #expect(AntigravityParser.usage(try encode(turned), exitCode: 1, stderr: "", now: now) == .failure(.guardTripped))
+        let tokens = setting(auth, ["usage", "total_tokens"], 40)
+        #expect(AntigravityParser.usage(try encode(tokens), exitCode: 1, stderr: "", now: now) == .failure(.guardTripped))
+        var missingTurns = auth
+        missingTurns["num_turns"] = nil
+        #expect(AntigravityParser.usage(try encode(missingTurns), exitCode: 1, stderr: "", now: now) == .failure(.guardTripped))
+        var noUsage = auth
+        noUsage["usage"] = nil
+        #expect(AntigravityParser.usage(try encode(noUsage), exitCode: 1, stderr: "", now: now) == .failure(.guardTripped))
+    }
+
     @Test func almostFullIsNotHundred() throws {
         var object = try fixtureObject("agy-usage.json")
         var command = object["command"] as! [String: Any]

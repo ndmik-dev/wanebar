@@ -148,13 +148,19 @@ public enum AntigravityParser {
             }
             return .failure(.malformed)
         }
-        // Post-check (SPEC §3.4), before anything else: the /usage command ran, and the CLI
-        // confirms zero turns and zero tokens. Missing or non-numeric counters do not confirm it.
+        // Post-check (SPEC §3.4), before anything else: the CLI confirms zero turns and zero
+        // tokens. Missing or non-numeric counters do not confirm it. An error answer that
+        // confirms them is an ordinary failure; a successful one must come from /usage.
         let command = object["command"] as? [String: Any]
         let turns = JSON.number(object["num_turns"])
         let tokens = JSON.number((object["usage"] as? [String: Any])?["total_tokens"])
-        guard command?["name"] as? String == "usage", turns == 0, tokens == 0 else { return .failure(.guardTripped) }
-        guard exitCode == 0, object["status"] as? String == "SUCCESS" else { return .failure(.exited) }
+        guard turns == 0, tokens == 0 else { return .failure(.guardTripped) }
+        guard object["status"] as? String == "SUCCESS" else {
+            let text = stderr + ((object["error"] as? String) ?? "")
+            return .failure(mentionsAuth(text) ? .signedOut : .exited)
+        }
+        guard command?["name"] as? String == "usage" else { return .failure(.guardTripped) }
+        guard exitCode == 0 else { return .failure(.exited) }
 
         let groups = (command?["data"] as? [String: Any])?["groups"] as? [[String: Any]] ?? []
         let gemini = groups.first { ($0["name"] as? String)?.hasPrefix("Gemini") == true }
