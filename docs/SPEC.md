@@ -370,8 +370,7 @@ provider answered. Ctrl-C kills the CLIs' process groups at once.
 
 ## 9. Later, not in plan 1
 
-- Serve Gemini to T3 Code from Wane (replaces the
-  `local.agy-quota-server` launch agent and its Python script).
+- Serve Gemini to T3 Code from Wane, if T3 needs Antigravity quota again.
 - Codex free rate-limit reset credits (`rateLimitResetCredits`).
 - Claude per-model weekly limits (`rate_limits.limits[]` with `scope`) and
   the Antigravity "Claude and GPT models" group, if they ever matter.
