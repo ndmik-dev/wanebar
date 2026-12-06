@@ -13,26 +13,58 @@ public struct TextStyle: Sendable {
         return "\(Int((clamped * 100 + 1e-6).rounded(.down)))%"
     }
 
+    /// "Resets today 6:29 am", "Resets Sun 6:29 am"; "Resetting…" once it is past.
     public func resets(at date: Date?, now: Date) -> String? {
-        guard let date else { return nil }
-        let seconds = date.timeIntervalSince(now)
-        if seconds <= 0 { return "Resetting…" }
-        if seconds < 24 * 3600 { return "Resets in \(Self.duration(seconds))" }
-        // Reset times arrive with sub-second jitter (05:59:59.56); show the minute they mean.
-        return "Resets \(dayTime(Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded() * 60)))"
+        guard let time = resetTime(at: date, now: now) else { return nil }
+        if date!.timeIntervalSince(now) <= 0 { return time }
+        let relative = time.hasPrefix("Today ") || time.hasPrefix("Tomorrow ")
+        return "Resets " + (relative ? time.prefix(1).lowercased() + time.dropFirst() : time)
     }
 
-    /// "1h 48m", "3h 06m", "13m"; minutes round up so it never reads 0m before the reset.
-    static func duration(_ seconds: TimeInterval) -> String {
-        let minutes = max(1, Int((seconds / 60).rounded(.up)))
-        let hours = minutes / 60, rest = minutes % 60
-        return hours > 0 ? "\(hours)h \(String(format: "%02d", rest))m" : "\(rest)m"
+    /// Whole cents, rounded down: a balance is never shown higher than it is.
+    public static func money(_ usd: Double) -> String {
+        "$" + grouped(usd)
+    }
+
+    public static func diem(_ value: Double) -> String {
+        grouped(value)
+    }
+
+    private static func grouped(_ value: Double) -> String {
+        let cents = value.isFinite ? (max(value, 0) * 100 + 1e-6).rounded(.down) / 100 : 0
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = ","
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: cents)) ?? "0.00"
+    }
+
+    /// The reset alone, for the row's reset column: "Today 6:29 am", "Tomorrow 2:00 am",
+    /// "Wed 2:45 am", or the date when more than six days out.
+    public func resetTime(at date: Date?, now: Date) -> String? {
+        guard let date else { return nil }
+        if date.timeIntervalSince(now) <= 0 { return "Resetting…" }
+        // Reset times arrive with sub-second jitter (05:59:59.56); show the minute they mean.
+        let minute = Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded() * 60)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                           to: calendar.startOfDay(for: minute)).day ?? Int.max
+        if days == 0 { return "Today \(time(minute))" }
+        if days == 1 { return "Tomorrow \(time(minute))" }
+        // A weekday alone is ambiguous more than six days out.
+        if minute.timeIntervalSince(now) > 6 * 86400 { return "\(format(minute, "MMM d")) \(time(minute))" }
+        return dayTime(minute)
     }
 
     public static func label(kind: WindowKind, duration: TimeInterval?) -> String {
         switch kind {
         case .session: return "5h"
         case .weekly: return "Week"
+        case .monthly: return "Month"
         case .other:
             guard let duration, duration > 0, let minutes = Int(exactly: (duration / 60).rounded()),
                   minutes < 1_000_000 else { return "Other" }

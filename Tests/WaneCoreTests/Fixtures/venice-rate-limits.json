@@ -1,0 +1,36 @@
+{
+  "data": {
+    "accessPermitted": true,
+    "apiTier": {
+      "id": "paid",
+      "isCharged": true
+    },
+    "balances": {
+      "USD": 24.428443,
+      "DIEM": 0,
+      "BUNDLED_CREDITS": 0
+    },
+    "keyExpiration": null,
+    "nextEpochBegins": "2026-12-07T00:00:00.000Z",
+    "rateLimits": [
+      {
+        "apiModelId": "gemini-4-carbon",
+        "rateLimits": [
+          {
+            "amount": 1000,
+            "type": "RPM"
+          }
+        ]
+      },
+      {
+        "apiModelId": "gemini-4-argon",
+        "rateLimits": [
+          {
+            "amount": 1000,
+            "type": "RPM"
+          }
+        ]
+      }
+    ]
+  }
+}

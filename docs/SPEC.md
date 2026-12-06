@@ -3,7 +3,9 @@
 What Wane reads, how it turns that into what it shows, and the rules it may
 not break. The approved screens are [mockups/wane.html](../mockups/wane.html),
 menu bar variant **A · Gauges**. Take layout and logic from it; its numbers
-are sample data.
+are sample data. Since 2026-12-06 the popover rows are one line each
+(§6.2) and the glyph has four bars (§6.1); where the mockup differs, this
+spec wins.
 
 ## 1. Hard rules
 
@@ -11,7 +13,10 @@ are sample data.
    requests they use for their own `/usage` screens. It never reads OAuth
    tokens or credential files, never calls a provider endpoint itself and
    never starts a model turn: no prompt is ever sent to any CLI.
-2. Wane makes no network requests of its own. No telemetry, no update check.
+   The one exception is Venice (§3.6), which has no CLI: owner's decision
+   of 2026-12-06.
+2. Wane makes no network requests of its own, except the single Venice
+   balance request of §3.6. No telemetry, no update check.
 3. Every subprocess runs in its own process group with a timeout, a minimal
    environment (§3.1) and an empty temporary working directory. Its stdin is
    closed or owned by Wane. Stdout and stderr are drained concurrently and
@@ -32,7 +37,9 @@ are sample data.
    and never touches preferences.) Outside the CLIs themselves it reads only
    `~/.t3/tools/antigravity-acp/…/active.json`, the listing of
    `~/.t3/userdata/providers/antigravity/`, and the two Antigravity
-   `settings.json` files of §3.4 (only the `disableSlashCommands` key).
+   `settings.json` files of §3.4 (only the `disableSlashCommands` key), and
+   the Venice API key from the Keychain through `/usr/bin/security` (§3.6),
+   which is held in memory for the one request and never stored or logged.
 5. Account identifiers (email, organisation, account id, user id) are never
    stored, logged or shown. Parsers decode only the fields in §3. Raw CLI
    output never reaches the UI, `state.json` or `wane --json`: errors are
@@ -45,10 +52,11 @@ are sample data.
 ## 2. Model
 
 ```
-Provider      = claude | codex | gemini          (fixed display order)
-WindowKind    = session (5 h) | weekly | other
+Provider      = claude | codex | gemini | opencode | venice   (fixed display order)
+WindowKind    = session (5 h) | weekly | monthly | other
 Window        { kind, remaining: 0…1, resetsAt: Date?, duration: TimeInterval? }
-Reading       { provider, plan: String?, windows: [Window], fetchedAt: Date }
+Balance       { usd: Double, diem: Double }      (Venice only; no maximum, never a bar)
+Reading       { provider, plan: String?, windows: [Window], balance: Balance?, fetchedAt: Date }
 FetchError    = notInstalled | signedOut | timedOut | exited | malformed
               | noWindows | slashCommandsDisabled | guardTripped
 ProviderState { lastGood: Reading?, error: FetchError?, errorAt: Date?, nextAttempt: Date }
@@ -65,7 +73,8 @@ Numbers from a CLI are validated before use: whole-number fields (JSON-RPC
 10⁷ minutes, and match 300 or 10080 exactly to count as session or weekly;
 dates outside 2000–2200 are treated as missing.
 
-Window identity: `provider/kind/durationMinutes`. Cycle: `resetsAt` rounded
+Window identity: `provider/kind/durationMinutes`; monthly windows use
+`provider/monthly/month`, since a month is 28 to 31 days. Cycle: `resetsAt` rounded
 to the nearest minute (Claude's `resets_at` jitters by fractions of a second
 between calls).
 
@@ -220,6 +229,55 @@ Errors: non-zero exit, or `status != "SUCCESS"`. Stderr or the answer's
 `signedOut`; otherwise `exited`.
 Stdout that is not JSON → `malformed`. No Gemini bucket → `noWindows`.
 
+### 3.5 OpenCode Go — `opencode api experimental.usage.limits`
+
+```
+opencode api --standalone experimental.usage.limits
+```
+
+The OpenCode CLI's own HTTP API, the route its UI uses for the Go
+allowance. `--standalone` runs a private server inside the child's process
+group, so nothing outlives the call and the owner's background service is
+not touched. stdin `/dev/null`, timeout 20 s. Measured 2026-12-06 (OpenCode
+2.4.5): ~0.7 s, no tokens. Binary lookup as §3.1.
+
+From `data.go`, each of `rolling`, `weekly`, `monthly` is
+`{percent, limited, resetsAt}`:
+
+| Field | Use |
+|---|---|
+| `percent` | percent **used** (verified: it grew while a Go model ran); `remaining = (100 - percent)/100` |
+| `limited == true` | remaining 0 |
+| `resetsAt` | Unix **milliseconds** |
+| `rolling` | session window, duration 5 h |
+| `weekly` | weekly window, duration 7 d |
+| `monthly` | monthly window, duration the calendar month before `resetsAt` (UTC) |
+
+Plan: always "Go". `data == null` → `signedOut` (not signed in to an
+OpenCode Console workspace). No meter → `noWindows`. Non-zero exit →
+`exited`, or `signedOut` when stderr mentions login or authorisation.
+Stdout that is not a JSON object with `data` → `malformed`. `workspace`
+and `budgets` are ignored.
+
+### 3.6 Venice — balance over HTTPS
+
+Venice has no CLI. With the owner's approval (2026-12-06) Wane makes one
+request of its own per refresh:
+
+1. Key: `/usr/bin/security find-generic-password -s <service> -a venice -w`
+   for service `wane`, then `agent-sync`; the first non-empty answer. The
+   key travels on the child's stdout, never on a command line. None →
+   `notInstalled` ("No Venice API key in Keychain."), no request.
+2. `GET https://api.venice.ai/api/v1/api_keys/rate_limits` with
+   `Authorization: Bearer <key>`, ephemeral `URLSession` (no cache, no
+   cookies), timeout 15 s, body capped at 1 MB. It costs nothing and starts
+   no model call.
+
+From `data.balances`: `USD` (required, ≥ 0) and `DIEM` (0 when missing).
+401/403 → `signedOut` ("Venice did not accept the API key."); other
+non-200 → `exited`; no answer → `timedOut`; no valid `USD` → `malformed`.
+Everything else in the answer (rate limits, tier, epoch) is ignored.
+
 ## 4. Refresh
 
 - One refresh asks the enabled providers concurrently. Default interval
@@ -239,7 +297,7 @@ Stdout that is not JSON → `malformed`. No Gemini bucket → `noWindows`.
 
 ## 5. Derived values
 
-### 5.1 Pace (weekly and session windows with `resetsAt` and `duration`)
+### 5.1 Pace tick (every window with `resetsAt` and `duration`)
 
 ```
 elapsed  = clamp((duration - (resetsAt - now)) / duration, 0, 1)
@@ -247,28 +305,27 @@ even     = 1 - elapsed                       // remaining if spent evenly
 delta    = remaining - even
 ```
 
-No pace text and no tick when: the reading is stale, `resetsAt` is past,
-`remaining` is 0, `duration` is missing or 0, or `elapsed < 0.05` (too early
-to judge; this also covers the first minutes after a reset). Otherwise:
-
-- `delta >= 0` → "under pace".
-- `-0.10 < delta < 0` → "slightly ahead of pace".
-- `delta <= -0.10` → "Runs out ~<when> · resets <day>" (short enough for one
-  line at 330 pt; sub-lines may still wrap, never truncate), with
-  `rate = (1 - remaining) / (elapsed × duration)` and
-  `runOut = now + remaining / rate`, rounded to 5 minutes. At a constant rate
-  the window lasts exactly when `remaining >= 1 - elapsed`, so any negative
-  delta runs out before the reset; there is no separate "ahead" case.
-The pace tick on a bar sits at `even`. Pace is shown for weekly windows in
-the full popover; session windows show only "Resets in …".
+No tick when: the reading is stale, `resetsAt` is past, `remaining` is 0,
+`duration` is missing or 0, or `elapsed < 0.05` (too early to judge; this
+also covers the first minutes after a reset). Otherwise the tick sits at
+`even` on every bar, 5 h windows included. There is no pace text (no
+"under pace", no run-out estimate, owner's decision 2026-12-06): the fill
+ending left of the tick says it, and the fill colour still means only the
+§5.3 levels.
 
 ### 5.2 Text
 
 - Percent: `floor(remaining × 100 + 1e-6)` + "%" (so 0.2 shows 20%, 0.9999
   shows 99%; "100%" only when remaining is 1).
-- "Resets in 1h 48m" when < 24 h away, else "Resets Sun 8:00 am". Past →
-  "Resetting…".
-- Window labels: session "5h", weekly "Week", other by duration ("30d", "24h").
+- Reset: always the day and time, rounded to the minute: "Today 6:29 am",
+  "Tomorrow 2:00 am" (by calendar day in the local time zone), else
+  "Wed 2:45 am"; more than 6 days away the weekday is ambiguous, so the
+  date: "Jan 3 12:00 am". Past → "Resetting…". The CLI, notifications and
+  the row tooltip prefix it: "Resets today 6:29 am", "Resets Wed 2:45 am".
+- Money: "$24.42", whole cents rounded down, so a balance never shows
+  more than it is.
+- Window labels: session "5h", weekly "Week", monthly "Month", other by
+  duration ("30d", "24h").
 - "Updated 2m ago" from the newest `fetchedAt`; "Updated just now" under 60 s.
 - Stale block tag: "47m old" / "3h old".
 
@@ -282,8 +339,10 @@ amber for low, red for critical, on the fill and the value.
 
 ### 6.1 Menu bar (variant A · Gauges)
 
-- A template `NSImage`, 18 × 16 pt, three vertical bars in fixed order
-  Claude · Codex · Gemini. Each bar: a track at 28% alpha and a fill at full
+- A template `NSImage`, 18 × 16 pt, four 3 pt vertical bars at x = 0, 5,
+  10, 15 (radius 1.25, track 24% alpha, fill clipped to the track), in fixed
+  order Claude · Codex · Gemini · OpenCode. Venice has no
+  fraction and no bar. Each bar: a track at 28% alpha and a fill at full
   alpha whose height is `tightest(reading).remaining` of that provider.
   Minimum visible fill 1.5 pt when remaining > 0.
 - 0% left: the full track, no fill. No reading at all, or disabled: no
@@ -293,19 +352,37 @@ amber for low, red for critical, on the fill and the value.
   and the bars already show which provider is low. Exact values are in the
   popover; the accessibility label speaks them.
 - No colour, ever. The image is regenerated only when a value changes.
-- Accessibility label: "Wane: Claude 94%, Codex 58%, Gemini 18% left".
+- Accessibility label: "Wane: Claude 94%, Codex 58%, Gemini 18%, OpenCode
+  82% left, Venice $24.42".
 
 ### 6.2 Popover
 
 `MenuBarExtra` with `.window` style, width 330 pt. As in the mockup:
 
 - Header: "Wane", right side "Updated 2m ago".
-- One block per enabled provider: colour dot (7 pt), name, plan, "Low" tag
-  when its tightest window is low. Rows: label, bar (weekly bars carry the
-  pace tick), percent, and the sub-line from §5.
-- Compact mode (setting) hides the sub-lines.
-- Stale: block dimmed, tag "47m old". Error with a last reading: red line
-  "<message>. Retrying at 1:15 pm." Error without a reading: the message
+- Header: "Wane" 12 pt medium secondary, "Updated 2m ago" 11 pt tertiary.
+- One card per enabled provider (radius 9 continuous, fill primary at 5%
+  dark / 3.5% light, 0.5 pt border at 9% / 6%, 11 × 8 pt padding, 6 pt
+  apart, 10 pt from the popover edge; no dividers): colour dot (7 pt,
+  centred; OpenCode #32ADE6, Venice neutral #8E8E93), name, plan, and a
+  "Low" pill when its tightest window is low. Header 18 pt, rows 20 pt high,
+  2 pt apart.
+- A window row is one line on a 286 pt grid: label (38) · bar (flexible)
+  · reset day and time (104, right-aligned, 10.5 pt, §5.2) · percent (34),
+  6 pt gaps. Healthy values stay quiet: fill primary at 52% dark / 40% light
+  (65% with Increased Contrast) on a 6 pt track, percent 12 pt medium at 82%.
+  Low and critical: full-colour fill and 12.5 pt semibold value (low text
+  #A85B00 in light mode for contrast). The pace tick (§5.1) is a 1.5 × 9 pt
+  capsule at 85% primary in a 3.5 pt gap cut through track and fill.
+  No sub-line and no compact mode.
+- Venice: a value row, "USD · Balance · $24.42" (amount 13 pt semibold,
+  right-aligned), no track; a second "DIEM · Daily allowance" row only when
+  DIEM is not 0.
+- Motion: bars and numbers ease to new values (snappy 0.3 s, numeric text
+  transition); the refresh icon spins while a refresh runs. With Reduce
+  Motion none of it moves and the icon dims instead.
+- Stale: rows at 65% opacity, pill "47m old". Error with a last reading: red text in a
+  red-tinted box, "<message>. Retrying at 1:15 pm." Error without a reading: the message
   only. Messages, fixed per code:
   - `notInstalled`: "<CLI> not found."
   - `signedOut`: "Signed out of <CLI>. Sign in again from <where>." (Claude
@@ -319,15 +396,16 @@ amber for low, red for critical, on the fill and the value.
   - `guardTripped`: "Paused: <CLI> reported model usage for a quota check.
     Turn it back on in Settings."
 - Footer: refresh button (spins while a refresh runs) and a gear menu:
-  Compact mode ✓, Launch at login ✓, Settings… (⌘,), Quit Wane (⌘Q).
-- Hover on a weekly bar shows the tooltip "Even spend would leave 43% now."
-  Nothing else.
+  Launch at login ✓, Settings… (⌘,), Quit Wane (⌘Q).
+- Hover on a ticked bar shows "Even spend would leave 43% now."; on the
+  reset column, "Resets Sun 8:00 am".
 
 ### 6.3 Settings window
 
 Providers: a switch per provider with its source line ("get_usage · no
-tokens", "app-server · no tokens", "agy /usage · T3 profile") and current
-status. Behaviour: Refresh every, Notify (20% and 5%
+tokens", "app-server · no tokens", "agy /usage · T3 profile", "opencode
+usage limits · no tokens", "api.venice.ai balance · key in Keychain") and
+current status. Behaviour: Refresh every, Notify (20% and 5%
 / 5% only / Off), Launch at login (`SMAppService.mainApp`).
 
 ## 7. Notifications
@@ -344,7 +422,7 @@ reading the fresh one is only a baseline: nothing fires.
   above a threshold to at or below it. Windows are matched by identity, and
   by order when one reading has several windows with the same identity. If one step crosses several (21% → 4%), one notification for
   the lowest; all crossed thresholds are recorded. Title "Gemini weekly at
-  18%", body the run-out line if any, else "Resets Thursday."
+  18%", body "Resets Thu 8:00 am." (§5.2).
 - Back: the cycle changed (new `resetsAt` later than the old one), the old
   cycle had crossed a threshold, and `remaining` is higher than before.
   Title "Codex 5h window is back", body "<actual>% now. It was at 4% before
@@ -363,7 +441,7 @@ parsers, process runner, providers, pace, scheduler, ledger), `WaneApp`
 `/Applications` and restarts it.
 
 The `wane` CLI: `wane` prints one line per window
-(`Codex  Week  58%  resets Fri 10:20 pm  slightly ahead of pace`);
+(`Codex  Week  58%  resets Fri 10:20 pm`; Venice: `Venice  USD  $24.42  balance`);
 `wane --json` prints the readings and error codes as JSON;
 `wane --resume <provider>` lifts a guard pause. Exit 0 if at least one
 provider answered. Ctrl-C kills the CLIs' process groups at once.

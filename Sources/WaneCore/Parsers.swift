@@ -180,3 +180,59 @@ public enum AntigravityParser {
         return .success(Reading(provider: .gemini, plan: "Antigravity", windows: windows, fetchedAt: now))
     }
 }
+
+// MARK: - OpenCode
+
+public enum OpenCodeParser {
+    /// `opencode api experimental.usage.limits`: `data.go.{rolling, weekly, monthly}`, each
+    /// `{percent (used, 0–100), limited, resetsAt (ms)}`. `data == null` means not signed in.
+    public static func usage(_ stdout: Data, exitCode: Int32, stderr: String, now: Date) -> Result<Reading, FetchError> {
+        guard exitCode == 0 else {
+            let text = stderr + String(decoding: stdout.suffix(4096), as: UTF8.self)
+            return .failure(mentionsAuth(text) || text.lowercased().contains("unauthorized") ? .signedOut : .exited)
+        }
+        guard let object = JSON.object(stdout), let value = object["data"] else { return .failure(.malformed) }
+        if value is NSNull { return .failure(.signedOut) }
+        guard let data = value as? [String: Any] else { return .failure(.malformed) }
+        let go = data["go"] as? [String: Any] ?? [:]
+        var windows: [Window] = []
+        for (key, kind) in [("rolling", WindowKind.session), ("weekly", .weekly), ("monthly", .monthly)] {
+            guard let meter = go[key] as? [String: Any] else { continue }
+            let limited = meter["limited"] as? Bool == true
+            let used = JSON.number(meter["percent"])
+            guard limited || used != nil else { continue }
+            let resetsAt = JSON.number(meter["resetsAt"]).flatMap { JSON.plausible(Date(timeIntervalSince1970: $0 / 1000)) }
+            let duration: TimeInterval? = switch kind {
+            case .session: 5 * 3600
+            case .weekly: 7 * 86400
+            default: resetsAt.flatMap(monthBefore)
+            }
+            let remaining = limited ? 0 : Window.remaining(fromUsedPercent: used!)
+            windows.append(Window(kind: kind, remaining: remaining, resetsAt: resetsAt, duration: duration))
+        }
+        guard !windows.isEmpty else { return .failure(.noWindows) }
+        return .success(Reading(provider: .opencode, plan: "Go", windows: windows, fetchedAt: now))
+    }
+
+    /// A monthly allowance renews on the same day each month, so its cycle is the calendar month before the reset.
+    static func monthBefore(_ reset: Date) -> TimeInterval? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar.date(byAdding: .month, value: -1, to: reset).map { reset.timeIntervalSince($0) }
+    }
+}
+
+// MARK: - Venice
+
+public enum VeniceParser {
+    /// `GET /api/v1/api_keys/rate_limits`: only `data.balances.USD` and `data.balances.DIEM`.
+    public static func balance(_ body: Data, status: Int, now: Date) -> Result<Reading, FetchError> {
+        guard status != 401, status != 403 else { return .failure(.signedOut) }
+        guard status == 200 else { return .failure(.exited) }
+        guard let data = JSON.object(body)?["data"] as? [String: Any],
+              let balances = data["balances"] as? [String: Any],
+              let usd = JSON.number(balances["USD"]), usd >= 0, usd < 1e9 else { return .failure(.malformed) }
+        let diem = JSON.number(balances["DIEM"]).flatMap { $0 >= 0 && $0 < 1e9 ? $0 : nil } ?? 0
+        return .success(Reading(provider: .venice, plan: nil, windows: [], balance: Balance(usd: usd, diem: diem), fetchedAt: now))
+    }
+}

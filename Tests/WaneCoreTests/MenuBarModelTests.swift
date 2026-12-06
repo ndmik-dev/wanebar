@@ -16,22 +16,34 @@ import Testing
     }
 
     @Test func barsUseTightestWindowInFixedOrder() {
-        let model = MenuBarModel(states: states, enabled: Set(Provider.allCases), stale: [])
-        #expect(model.bars == [GaugeBar(level: 0.94), GaugeBar(level: 0.58), GaugeBar(level: 0.18)])
-        #expect(model.accessibilityLabel == "Wane: Claude 94%, Codex 58%, Gemini 18% left")
+        var all = states
+        all[.opencode] = state(.opencode, 0.87, 0.82)
+        let model = MenuBarModel(states: all, enabled: Set(Provider.allCases), stale: [])
+        #expect(model.bars == [GaugeBar(level: 0.94), GaugeBar(level: 0.58), GaugeBar(level: 0.18), GaugeBar(level: 0.82)])
+        #expect(model.accessibilityLabel == "Wane: Claude 94%, Codex 58%, Gemini 18%, OpenCode 82% left")
+    }
+
+    /// Venice has a balance, not a fraction: no bar, but the label speaks it.
+    @Test func veniceIsSpokenNotDrawn() {
+        var all = states
+        all[.venice] = ProviderState(lastGood: Reading(provider: .venice, plan: nil, windows: [],
+                                                       balance: Balance(usd: 24.428443, diem: 0), fetchedAt: now))
+        let model = MenuBarModel(states: all, enabled: [.claude, .venice], stale: [])
+        #expect(model.bars.count == 4)
+        #expect(model.accessibilityLabel == "Wane: Claude 94% left, Venice $24.42")
     }
 
     @Test func disabledMissingAndStale() {
         var partial = states
         partial[.codex] = ProviderState()
         let model = MenuBarModel(states: partial, enabled: [.claude, .codex], stale: [.claude])
-        #expect(model.bars == [GaugeBar(level: 0.94, stale: true), GaugeBar(level: nil), GaugeBar(level: nil)])
+        #expect(model.bars == [GaugeBar(level: 0.94, stale: true), GaugeBar(level: nil), GaugeBar(level: nil), GaugeBar(level: nil)])
         #expect(model.accessibilityLabel == "Wane: Claude 94% left, Codex unknown")
     }
 
     @Test func nothingKnown() {
         let model = MenuBarModel(states: [:], enabled: Set(Provider.allCases), stale: [])
-        #expect(model.bars == [GaugeBar(level: nil), GaugeBar(level: nil), GaugeBar(level: nil)])
+        #expect(model.bars == [GaugeBar(level: nil), GaugeBar(level: nil), GaugeBar(level: nil), GaugeBar(level: nil)])
         #expect(model.accessibilityLabel == "Wane: no limits known yet")
     }
 }

@@ -56,16 +56,24 @@ public protocol UsageProvider: Sendable {
 /// another process stops the call, and a tripped guard is recorded before anyone else can start.
 private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, until deadline: Date,
                        _ body: (ChildProcess) async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
+    await withLock(provider, paths: paths, until: deadline) {
+        let child: ChildProcess
+        do { child = try ChildProcess.launch(spec) } catch { return .failure(.notInstalled) }
+        let result = await body(child)
+        await child.terminate()
+        return result
+    }
+}
+
+private func withLock(_ provider: Provider, paths: Paths, until deadline: Date,
+                      _ body: () async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
     guard let lock = await ProviderLock.acquire(provider, in: paths.lockDirectory, until: deadline) else {
         return .failure(.timedOut)
     }
     defer { lock.release() }
     let state = StateStore(url: paths.stateFile)
     if state.load().paused.contains(provider) { return .failure(.guardTripped) }
-    let child: ChildProcess
-    do { child = try ChildProcess.launch(spec) } catch { return .failure(.notInstalled) }
-    let result = await body(child)
-    await child.terminate()
+    let result = await body()
     if case .failure(let error) = result, error.pausesProvider {
         try? state.update { $0.paused.insert(provider) }
     }
@@ -222,5 +230,121 @@ public struct GeminiProvider: UsageProvider {
             if output.overflow { return .failure(.malformed) }
             return AntigravityParser.usage(output.stdout, exitCode: output.exitStatus, stderr: output.stderrTail, now: now())
         }
+    }
+}
+
+// MARK: - OpenCode Go (SPEC §3.5)
+
+public struct OpenCodeProvider: UsageProvider {
+    public let provider = Provider.opencode
+    var paths: Paths
+    var timeout: TimeInterval
+    var now: @Sendable () -> Date
+
+    public init(paths: Paths = .standard, timeout: TimeInterval = 20, now: @escaping @Sendable () -> Date = Date.init) {
+        self.paths = paths
+        self.timeout = timeout
+        self.now = now
+    }
+
+    /// A private server inside the child's process group, so nothing outlives the call.
+    static let arguments = ["api", "--standalone", "experimental.usage.limits"]
+
+    public func fetch() async -> Result<Reading, FetchError> {
+        guard let binary = paths.binary("opencode") else { return .failure(.notInstalled) }
+        let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
+                               environment: paths.environment(for: binary), interactive: false)
+        let deadline = Date().addingTimeInterval(timeout)
+        return await withChild(provider, spec, paths: paths, until: deadline) { child in
+            guard let output = await child.collect(until: deadline) else { return .failure(.timedOut) }
+            if output.overflow { return .failure(.malformed) }
+            return OpenCodeParser.usage(output.stdout, exitCode: output.exitStatus, stderr: output.stderrTail, now: now())
+        }
+    }
+}
+
+// MARK: - Venice balance (SPEC §3.6)
+
+public struct VeniceProvider: UsageProvider {
+    public let provider = Provider.venice
+    /// Body and HTTP status, or nil when the request did not complete.
+    public typealias Request = @Sendable (_ key: String) async -> (Data, Int)?
+
+    var paths: Paths
+    var security: URL
+    var timeout: TimeInterval
+    var request: Request
+    var now: @Sendable () -> Date
+
+    /// Keychain items tried in order, account "venice": Wane's own, then the one agent-sync keeps.
+    static let keychainServices = ["wane", "agent-sync"]
+    static let endpoint = URL(string: "https://api.venice.ai/api/v1/api_keys/rate_limits")!
+
+    public init(paths: Paths = .standard, security: URL = URL(fileURLWithPath: "/usr/bin/security"),
+                timeout: TimeInterval = 15, now: @escaping @Sendable () -> Date = Date.init,
+                request: Request? = nil) {
+        self.paths = paths
+        self.security = security
+        self.timeout = timeout
+        self.now = now
+        self.request = request ?? { key in await Self.get(key, timeout: timeout) }
+    }
+
+    public func fetch() async -> Result<Reading, FetchError> {
+        let deadline = Date().addingTimeInterval(timeout)
+        return await withLock(provider, paths: paths, until: deadline) {
+            guard let key = await apiKey(until: deadline) else { return .failure(.notInstalled) }
+            guard let (body, status) = await request(key) else { return .failure(.timedOut) }
+            return VeniceParser.balance(body, status: status, now: now())
+        }
+    }
+
+    /// The key comes back on the child's stdout; it is never on a command line, logged or stored.
+    func apiKey(until deadline: Date) async -> String? {
+        for service in Self.keychainServices {
+            let spec = ProcessSpec(executable: security,
+                                   arguments: ["find-generic-password", "-s", service, "-a", "venice", "-w"],
+                                   environment: paths.environment(for: security), interactive: false)
+            guard let child = try? ChildProcess.launch(spec) else { return nil }
+            let output = await child.collect(until: deadline)
+            await child.terminate()
+            guard let output, output.exitStatus == 0, !output.overflow else { continue }
+            let key = String(decoding: output.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key.isEmpty, !key.contains(where: \.isWhitespace) { return key }
+        }
+        return nil
+    }
+
+    /// The one network request Wane makes itself (SPEC §1.2): no cookies, no cache, no redirects,
+    /// at most 1 MB read, nothing stored.
+    static func get(_ key: String, timeout: TimeInterval) async -> (Data, Int)? {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: endpoint)
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        guard let (bytes, response) = try? await session.bytes(for: request),
+              let http = response as? HTTPURLResponse else { return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                // Too big for a balance: keep the status, drop the body (the parser then says malformed).
+                if data.count > 1 << 20 { return (Data(), http.statusCode) }
+            }
+        } catch { return nil }
+        return (data, http.statusCode)
+    }
+}
+
+/// Answers a redirect with the 3xx itself instead of a second request.
+final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        nil
     }
 }

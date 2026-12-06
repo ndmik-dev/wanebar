@@ -1,14 +1,14 @@
 import AppKit
 import WaneCore
 
-/// The menu bar glyph (SPEC §6.1): three vertical bars, Claude · Codex · Gemini, as a template image.
+/// The menu bar glyph (SPEC §6.1): four vertical bars, Claude · Codex · Gemini · OpenCode, as a template image.
 enum GaugeGlyph {
     static let size = NSSize(width: 18, height: 16)
-    private static let barWidth: CGFloat = 4
-    private static let barXs: [CGFloat] = [1, 7, 13]
+    private static let barWidth: CGFloat = 3
+    private static let barXs: [CGFloat] = [0, 5, 10, 15]
     private static let top: CGFloat = 15, bottom: CGFloat = 1
-    private static let radius: CGFloat = 1.6
-    private static let trackAlpha: CGFloat = 0.28
+    private static let radius: CGFloat = 1.25
+    private static let trackAlpha: CGFloat = 0.24
 
     static func image(_ bars: [GaugeBar]) -> NSImage {
         let image = NSImage(size: size, flipped: false) { _ in
@@ -30,15 +30,17 @@ enum GaugeGlyph {
             return
         }
         let full = top - bottom
+        let track = NSBezierPath(roundedRect: NSRect(x: x, y: bottom, width: barWidth, height: full),
+                                 xRadius: radius, yRadius: radius)
         NSColor.black.withAlphaComponent(trackAlpha).setFill()
-        NSBezierPath(roundedRect: NSRect(x: x, y: bottom, width: barWidth, height: full),
-                     xRadius: radius, yRadius: radius).fill()
+        track.fill()
         let clamped = min(max(level, 0), 1)
         guard clamped > 0 else { return }
-        let height = max(full * clamped, 1.5)
+        // The fill is clipped to the track, so its top corners never leave a grey crescent.
+        NSGraphicsContext.saveGraphicsState()
+        track.addClip()
         NSColor.black.withAlphaComponent(bar.stale ? 0.5 : 1).setFill()
-        let r = min(radius, height / 2)
-        NSBezierPath(roundedRect: NSRect(x: x, y: bottom, width: barWidth, height: height),
-                     xRadius: r, yRadius: r).fill()
+        NSRect(x: x, y: bottom, width: barWidth, height: max(full * clamped, 1.5)).fill()
+        NSGraphicsContext.restoreGraphicsState()
     }
 }

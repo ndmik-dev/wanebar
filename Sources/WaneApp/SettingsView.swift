@@ -42,6 +42,8 @@ struct SettingsView: View {
         case .claude: "claude get_usage · no tokens"
         case .codex: "codex app-server · no tokens"
         case .gemini: "agy /usage · T3 profile" + (GeminiProvider().locate().map { " \($0.profile.lastPathComponent.prefix(8))" } ?? "")
+        case .opencode: "opencode usage limits · no tokens"
+        case .venice: "api.venice.ai balance · key in Keychain"
         }
         guard model.store.enabled.contains(provider) else { return source }
         if model.store.paused.contains(provider) { return "\(source) · paused: turning it off and on resumes it" }

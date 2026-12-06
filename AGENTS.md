@@ -1,14 +1,15 @@
 # Wane
 
 A macOS menu bar app for one person: it shows how much is left of the Claude
-Code, Codex and Gemini (Antigravity) subscription limits, read through their
-official CLIs. Swift 6, SwiftUI, SwiftPM, macOS 14+. No Xcode project.
+Code, Codex, Gemini (Antigravity) and OpenCode Go subscription limits, read
+through their official CLIs, and the Venice API balance. Swift 6, SwiftUI, SwiftPM, macOS 14+. No Xcode project.
 
 Read in this order before touching code: [PRODUCT.md](PRODUCT.md) (why),
 [docs/SPEC.md](docs/SPEC.md) (what, with the exact source formats and the
 hard rules), then the plan you are executing in [docs/plans/](docs/plans/).
 The approved screens are [mockups/wane.html](mockups/wane.html), menu bar
-variant A. Take layout and logic from it; its numbers are sample data.
+variant A. Take layout and logic from it; its numbers are sample data. Where
+it differs from the spec (one-line rows, four glyph bars), the spec wins.
 
 ## Working through a plan
 

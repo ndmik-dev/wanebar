@@ -13,9 +13,15 @@ import Testing
         let lines = snapshot.lines(style: TextStyle(timeZone: TimeZone(identifier: "UTC")!), now: now)
         #expect(lines == [
             "Claude  -     -  The Claude CLI did not answer in time.",
-            "Codex   5h  92%  resets in 2h 26m",
+            "Codex   5h  92%  resets today 2:26 pm",
             "Gemini  -     -  Signed out of the Antigravity CLI. Sign in again from T3 Code.",
         ])
+    }
+
+    @Test func veniceBalanceLine() {
+        let venice = Reading(provider: .venice, plan: nil, windows: [], balance: Balance(usd: 24.428443, diem: 0), fetchedAt: now)
+        let lines = Snapshot(readings: [venice]).lines(style: TextStyle(timeZone: TimeZone(identifier: "UTC")!), now: now)
+        #expect(lines == ["Venice  USD  $24.42  balance"])
     }
 
     @Test func jsonHasCodesNotRawOutput() throws {

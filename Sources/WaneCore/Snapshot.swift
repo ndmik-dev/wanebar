@@ -35,6 +35,10 @@ public struct Snapshot: Codable, Sendable, Equatable {
                     rows.append([provider.name, TextStyle.label(kind: window.kind, duration: window.duration),
                                  TextStyle.percent(window.remaining), detail.prefix(1).lowercased() + detail.dropFirst()])
                 }
+                if let balance = reading.balance {
+                    rows.append([provider.name, "USD", TextStyle.money(balance.usd), "balance"])
+                    if balance.diem > 0 { rows.append([provider.name, "DIEM", TextStyle.diem(balance.diem), "daily allowance"]) }
+                }
             } else if let error = errors[provider] {
                 rows.append([provider.name, "-", "-", error.message(for: provider)])
             }

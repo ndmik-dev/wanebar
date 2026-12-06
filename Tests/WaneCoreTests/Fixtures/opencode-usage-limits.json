@@ -1,0 +1,30 @@
+{
+  "location": {
+    "directory": "/tmp/wane-call"
+  },
+  "data": {
+    "workspace": {
+      "id": "wrk_REMOVED",
+      "name": "REMOVED",
+      "usageURL": "https://opencode.ai/console/REMOVED/activity/overview"
+    },
+    "go": {
+      "rolling": {
+        "percent": 13,
+        "limited": false,
+        "resetsAt": 1796531357000
+      },
+      "weekly": {
+        "percent": 18,
+        "limited": false,
+        "resetsAt": 1796601600000
+      },
+      "monthly": {
+        "percent": 9,
+        "limited": false,
+        "resetsAt": 1799013586000
+      }
+    },
+    "budgets": []
+  }
+}

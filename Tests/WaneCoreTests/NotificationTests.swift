@@ -87,17 +87,16 @@ import Testing
 
     @Test func bodies() {
         var ledger = NotificationLedger()
-        // Weekly at 18% after 57% of the week: runs out before the Thursday reset.
+        // No run-out estimate: the body names the reset day and time.
         let reset = now.addingTimeInterval(7 * 86400 * 0.43)
         let events = ledger.events(previous: reading(0.25, resetsAt: reset), current: reading(0.18, resetsAt: reset),
                                    thresholds: thresholds, now: now, style: style)
-        #expect(events[0].body.hasPrefix("At this pace it runs out "))
-        #expect(events[0].body.hasSuffix(" Resets Thursday."))
+        #expect(events[0].body == "\(style.resets(at: reset, now: now)!).")
         let session = ledger.events(previous: reading(0.25, kind: .session, resetsAt: now.addingTimeInterval(108 * 60)),
                                     current: reading(0.18, kind: .session, resetsAt: now.addingTimeInterval(108 * 60)),
                                     thresholds: thresholds, now: now, style: style)
         #expect(session[0].title == "Gemini 5h at 18%")
-        #expect(session[0].body == "Resets in 1h 48m.")
+        #expect(session[0].body == "Resets today 1:48 pm.")
     }
 
     @Test func offMeansNothingAndOldKeysArePruned() {
@@ -107,5 +106,14 @@ import Testing
         ledger.fired["y"] = now.addingTimeInterval(-86400)
         ledger.prune(now: now)
         #expect(Array(ledger.fired.keys) == ["y"])
+    }
+
+    /// A monthly crossing must still be known at the reset, up to a month later.
+    @Test func monthlyKeysLastAMonth() {
+        var ledger = NotificationLedger()
+        ledger.fired["opencode/monthly/month/123/0.2"] = now.addingTimeInterval(-20 * 86400)
+        ledger.fired["opencode/monthly/month/1/0.2"] = now.addingTimeInterval(-33 * 86400)
+        ledger.prune(now: now)
+        #expect(Array(ledger.fired.keys) == ["opencode/monthly/month/123/0.2"])
     }
 }

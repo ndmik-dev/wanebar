@@ -33,7 +33,6 @@ final class AppModel {
     var now = Date()
 
     // Sample mode never writes the owner's preferences.
-    var compact: Bool { didSet { if !sample { defaults.set(compact, forKey: "compact") } } }
     var notifyRule: NotifyRule {
         didSet {
             guard !sample else { return }
@@ -61,7 +60,6 @@ final class AppModel {
 
     init(sample: Bool) {
         self.sample = sample
-        compact = defaults.bool(forKey: "compact")
         notifyRule = NotifyRule(rawValue: defaults.string(forKey: "notifyRule") ?? "") ?? .twentyAndFive
         let saved = defaults.integer(forKey: "intervalMinutes")
         let minutes = Self.intervals.contains(saved) ? saved : 5
@@ -70,7 +68,7 @@ final class AppModel {
             store = SampleData.store()
             now = SampleData.now
         } else {
-            store = UsageStore(providers: [ClaudeProvider(), CodexProvider(), GeminiProvider()],
+            store = UsageStore(providers: [ClaudeProvider(), CodexProvider(), GeminiProvider(), OpenCodeProvider(), VeniceProvider()],
                                stateStore: .standard, interval: TimeInterval(minutes * 60))
             let disabled = Set((defaults.stringArray(forKey: "disabledProviders") ?? []).compactMap(Provider.init))
             store.enabled = Set(Provider.allCases).subtracting(disabled)

@@ -36,7 +36,7 @@ enum SampleData {
     }
 
     private static func window(_ kind: WindowKind, _ remaining: Double, elapsed: Double) -> WaneCore.Window {
-        let duration = kind == .weekly ? week : session
+        let duration = kind == .weekly ? week : kind == .monthly ? 31 * 86400 : session
         return WaneCore.Window(kind: kind, remaining: remaining, resetsAt: now.addingTimeInterval(duration * (1 - elapsed)),
                       duration: duration)
     }
@@ -52,6 +52,12 @@ enum SampleData {
             .gemini: ProviderState(lastGood: Reading(provider: .gemini, plan: "Antigravity", windows: [
                 window(.session, 0.96, elapsed: 1 - 186.0 / 300), window(.weekly, geminiWeek, elapsed: 0.57),
             ], fetchedAt: now.addingTimeInterval(-120))),
+            .opencode: ProviderState(lastGood: Reading(provider: .opencode, plan: "Go", windows: [
+                window(.session, 0.81, elapsed: 1 - 250.0 / 300), window(.weekly, 0.79, elapsed: 0.86),
+                window(.monthly, 0.90, elapsed: 0.1),
+            ], fetchedAt: now.addingTimeInterval(-120))),
+            .venice: ProviderState(lastGood: Reading(provider: .venice, plan: nil, windows: [],
+                                                     balance: Balance(usd: 24.428443, diem: 0), fetchedAt: now.addingTimeInterval(-120))),
         ]
     }
 }

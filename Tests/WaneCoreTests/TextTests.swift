@@ -53,18 +53,37 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(TextStyle.percent(0.1364) == "13%")
     }
 
-    @Test func resetsInHoursAndMinutes() {
-        #expect(style.resets(at: now.addingTimeInterval(108 * 60), now: now) == "Resets in 1h 48m")
-        #expect(style.resets(at: now.addingTimeInterval(186 * 60), now: now) == "Resets in 3h 06m")
-        #expect(style.resets(at: now.addingTimeInterval(12 * 60 + 5), now: now) == "Resets in 13m")
-        #expect(style.resets(at: now.addingTimeInterval(20), now: now) == "Resets in 1m")
+    /// Always the day and time, even within the next 24 hours.
+    @Test func resetsSoonStillShowDayAndTime() {
+        #expect(style.resets(at: now.addingTimeInterval(108 * 60), now: now) == "Resets today 1:48 pm")
+        #expect(style.resetTime(at: now.addingTimeInterval(108 * 60), now: now) == "Today 1:48 pm")
+        #expect(style.resetTime(at: now.addingTimeInterval(-5), now: now) == "Resetting…")
+        #expect(style.resetTime(at: nil, now: now) == nil)
+    }
+
+    /// Today and tomorrow by the calendar day in the shown time zone, not by 24-hour distance.
+    @Test func todayAndTomorrow() {
+        #expect(style.resetTime(at: now.addingTimeInterval(11 * 3600 + 59 * 60), now: now) == "Today 11:59 pm")
+        #expect(style.resetTime(at: now.addingTimeInterval(12 * 3600), now: now) == "Tomorrow 12:00 am")
+        #expect(style.resetTime(at: now.addingTimeInterval(20 * 3600), now: now) == "Tomorrow 8:00 am")
+        #expect(style.resets(at: now.addingTimeInterval(20 * 3600), now: now) == "Resets tomorrow 8:00 am")
+        #expect(style.resetTime(at: now.addingTimeInterval(36 * 3600), now: now) == "Wed 12:00 am")
+        // A reset at 23:59:46 rounds to the next minute, which is tomorrow.
+        #expect(style.resetTime(at: now.addingTimeInterval(12 * 3600 - 14), now: now) == "Tomorrow 12:00 am")
+    }
+
+    /// A weekday alone is ambiguous more than six days out (a monthly reset, a fresh weekly window).
+    @Test func farResetsShowTheDate() {
+        #expect(style.resetTime(at: now.addingTimeInterval(6 * 86400), now: now) == "Sun 12:00 pm")
+        #expect(style.resetTime(at: now.addingTimeInterval(6 * 86400 + 60), now: now) == "Dec 6 12:01 pm")
+        #expect(style.resets(at: now.addingTimeInterval(34 * 86400), now: now) == "Resets Jan 3 12:00 pm")
     }
 
     @Test func resetsOnADay() {
         // Sunday 2026-12-06 08:00 UTC
         let sunday = Date(timeIntervalSince1970: 1_796_544_000)
         #expect(style.resets(at: sunday, now: now) == "Resets Sun 8:00 am")
-        #expect(style.resets(at: sunday.addingTimeInterval(14 * 3600 + 20 * 60), now: now) == "Resets Sun 10:20 pm")
+        #expect(style.resets(at: sunday.addingTimeInterval(14 * 3600 + 20 * 60), now: now) == "Resets Dec 6 10:20 pm")
         #expect(style.resets(at: sunday.addingTimeInterval(-0.44), now: now) == "Resets Sun 8:00 am")
     }
 
@@ -80,6 +99,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(TextStyle.label(kind: .other, duration: 24 * 3600) == "24h")
         #expect(TextStyle.label(kind: .other, duration: 90 * 60) == "90m")
         #expect(TextStyle.label(kind: .other, duration: nil) == "Other")
+        #expect(TextStyle.label(kind: .monthly, duration: 31 * 86400) == "Month")
     }
 
     @Test func updatedAndAge() {

@@ -17,8 +17,11 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
         for key in event.keys { fired[key] = date }
     }
 
+    /// Keys live 8 days, monthly ones 32: a crossing must still be known when its cycle resets.
     public mutating func prune(now: Date) {
-        fired = fired.filter { now.timeIntervalSince($0.value) <= 8 * 86400 }
+        fired = fired.filter { key, date in
+            now.timeIntervalSince(date) <= (key.contains("/monthly/") ? 32 : 8) * 86400
+        }
     }
 
     /// Notifications for the step from `previous` to `current`. Nothing without a previous reading.
@@ -72,19 +75,12 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
         switch window.kind {
         case .session: "5h"
         case .weekly: "weekly"
+        case .monthly: "monthly"
         case .other: TextStyle.label(kind: .other, duration: window.duration)
         }
     }
 
     private static func crossingBody(_ window: Window, now: Date, style: TextStyle) -> String {
-        guard let reset = window.resetsAt else { return "Reset time unknown." }
-        let resets = reset.timeIntervalSince(now) < 24 * 3600
-            ? "Resets in \(TextStyle.duration(max(reset.timeIntervalSince(now), 0)))."
-            : "Resets \(style.longDay(reset))."
-        if window.kind == .weekly, case .runsOut(let date) = Pace.evaluate(window, now: now).verdict {
-            let rounded = TextStyle.approximate(date)
-            return "At this pace it runs out \(style.longDay(rounded)) ~\(style.time(rounded)). \(resets)"
-        }
-        return resets
+        (style.resets(at: window.resetsAt, now: now) ?? "Reset time unknown") + "."
     }
 }

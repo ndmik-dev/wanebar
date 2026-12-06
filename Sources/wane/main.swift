@@ -5,9 +5,10 @@ import WaneCore
 let arguments = Array(CommandLine.arguments.dropFirst())
 let usage = """
 usage: wane [--json]
-       wane --resume <claude|codex|gemini>
+       wane --resume <claude|codex|gemini|opencode|venice>
 
-Asks the Claude, Codex and Antigravity CLIs for their limits and prints what is left.
+Asks the Claude, Codex, Antigravity and OpenCode CLIs for their limits, and Venice for
+its balance, and prints what is left.
 A provider whose CLI reported model usage for a quota check stays paused until resumed.
 Exit status 0 when at least one provider answered.
 """
@@ -38,7 +39,7 @@ interrupt.setEventHandler { @Sendable in
 interrupt.resume()
 
 let pausedBefore = store.load().paused
-let (snapshot, paused) = await Snapshot.fetch([ClaudeProvider(), CodexProvider(), GeminiProvider()], paused: pausedBefore)
+let (snapshot, paused) = await Snapshot.fetch([ClaudeProvider(), CodexProvider(), GeminiProvider(), OpenCodeProvider(), VeniceProvider()], paused: pausedBefore)
 if paused != pausedBefore {
     // Under the state lock: the app may be writing readings or its notification ledger.
     try? store.update { $0.paused.formUnion(paused) }

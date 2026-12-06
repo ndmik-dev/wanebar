@@ -1,13 +1,15 @@
 import Foundation
 
 public enum Provider: String, CaseIterable, Codable, Sendable {
-    case claude, codex, gemini
+    case claude, codex, gemini, opencode, venice
 
     public var name: String {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
         case .gemini: "Gemini"
+        case .opencode: "OpenCode"
+        case .venice: "Venice"
         }
     }
 
@@ -17,12 +19,17 @@ public enum Provider: String, CaseIterable, Codable, Sendable {
         case .claude: "the Claude CLI"
         case .codex: "the Codex CLI"
         case .gemini: "the Antigravity CLI"
+        case .opencode: "the OpenCode CLI"
+        case .venice: "the Venice API"
         }
     }
+
+    /// Providers with limit windows: one bar each in the menu bar glyph. Venice has only a balance.
+    public static let gauged: [Provider] = [.claude, .codex, .gemini, .opencode]
 }
 
 public enum WindowKind: String, Codable, Sendable {
-    case session, weekly, other
+    case session, weekly, monthly, other
 }
 
 public struct Window: Codable, Sendable, Equatable {
@@ -69,6 +76,8 @@ public struct Window: Codable, Sendable, Equatable {
 
     /// Stable across readings: `provider/kind/durationMinutes` (SPEC §2).
     public func identity(_ provider: Provider) -> String {
+        // A month is 28 to 31 days; the cycle length must not change the identity.
+        if kind == .monthly { return "\(provider.rawValue)/monthly/month" }
         let minutes = duration.flatMap { Int(exactly: ($0 / 60).rounded()) }.map(String.init) ?? "unknown"
         return "\(provider.rawValue)/\(kind.rawValue)/\(minutes)"
     }
@@ -79,17 +88,31 @@ public struct Window: Codable, Sendable, Equatable {
     }
 }
 
+/// A prepaid account balance (Venice): money left, no maximum, so never a bar.
+public struct Balance: Codable, Sendable, Equatable {
+    public var usd: Double
+    /// Venice's daily DIEM allowance; shown only when not zero.
+    public var diem: Double
+
+    public init(usd: Double, diem: Double) {
+        self.usd = usd
+        self.diem = diem
+    }
+}
+
 public struct Reading: Codable, Sendable, Equatable {
     public var provider: Provider
     public var plan: String?
     public var windows: [Window]
+    public var balance: Balance?
     public var fetchedAt: Date
 
-    public init(provider: Provider, plan: String?, windows: [Window], fetchedAt: Date) {
+    public init(provider: Provider, plan: String?, windows: [Window], balance: Balance? = nil, fetchedAt: Date) {
         self.provider = provider
         self.plan = plan
-        // Session first, then weekly, then anything else, whatever order the CLI used.
-        let order: [WindowKind: Int] = [.session: 0, .weekly: 1, .other: 2]
+        self.balance = balance
+        // Session first, then weekly, monthly, then anything else, whatever order the CLI used.
+        let order: [WindowKind: Int] = [.session: 0, .weekly: 1, .monthly: 2, .other: 3]
         self.windows = windows.enumerated()
             .sorted { (order[$0.element.kind]!, $0.offset) < (order[$1.element.kind]!, $1.offset) }
             .map(\.element)
@@ -110,7 +133,9 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
     public func message(for provider: Provider) -> String {
         let cli = provider.cliName.prefix(1).uppercased() + provider.cliName.dropFirst()
         switch self {
+        case .notInstalled where provider == .venice: return "No Venice API key in Keychain."
         case .notInstalled: return "\(cli) not found."
+        case .signedOut where provider == .venice: return "Venice did not accept the API key."
         case .signedOut:
             let place = provider == .gemini ? "T3 Code" : provider.cliName
             return "Signed out of \(provider.cliName). Sign in again from \(place)."
