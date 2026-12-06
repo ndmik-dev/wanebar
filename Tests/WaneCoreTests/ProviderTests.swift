@@ -148,29 +148,34 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
 }
 
 @Suite(.serialized) struct GeminiProviderTests {
-    private let release = "1.5.17-test"
-    private let profile = ".t3/userdata/providers/antigravity/abc123"
-
+    /// The standalone Antigravity CLI, `agy`, in one of the usual binary directories.
     private func setUp(_ home: FakeHome, output: String) throws -> URL {
-        try home.write(#"{"releaseId":"\#(release)"}"#, to: ".t3/tools/antigravity-acp/darwin-arm64/active.json")
-        try home.write(#"{"auth":{}}"#, to: "\(profile)/antigravity-acp/settings.json")
-        let dir = home.root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64/versions/\(release)")
-        return try home.install("antigravity", at: dir, script: "touch \"$0.ran\"\ncat <<'JSON'\n\(output)\nJSON\n")
+        try home.install("agy", script: "touch \"$0.ran\"\ncat <<'JSON'\n\(output)\nJSON\n")
     }
 
     private func ran(_ binary: URL) -> Bool {
         FileManager.default.fileExists(atPath: binary.path + ".ran")
     }
 
-    @Test func readsUsageWithProfileAndForcedSetting() async throws {
+    @Test func readsUsageWithForcedSettingAndNoProfile() async throws {
         let home = try FakeHome()
         let binary = try setUp(home, output: try fixtureLine("agy-usage.json"))
         let reading = try await GeminiProvider(paths: home.paths, timeout: 5).fetch().get()
         #expect(reading.windows.count == 2)
         #expect(home.recorded(binary, "args") == GeminiProvider.arguments)
         let env = home.recorded(binary, "env")
-        #expect(env.contains { $0.hasPrefix("GEMINI_HOME=") && $0.hasSuffix("/" + profile) })
+        #expect(!env.contains { $0.hasPrefix("GEMINI_HOME=") })
         #expect(!env.contains { $0.hasPrefix("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=") })
+    }
+
+    /// The copy bundled with T3 Code is never used, even when it is the only one.
+    @Test func ignoresTheT3BundledCopy() async throws {
+        let home = try FakeHome()
+        try home.write(#"{"releaseId":"1.5.17"}"#, to: ".t3/tools/antigravity-acp/darwin-arm64/active.json")
+        let dir = home.root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64/versions/1.5.17")
+        let bundled = try home.install("antigravity", at: dir, script: "touch \"$0.ran\"\n")
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.notInstalled))
+        #expect(!ran(bundled))
     }
 
     @Test func signedOutAnswerDoesNotPause() async throws {
@@ -180,18 +185,18 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
         #expect(StateStore(url: home.paths.stateFile).load().paused.isEmpty)
     }
 
-    @Test func profileSettingDisablingSlashCommandsBlocksTheCall() async throws {
-        let home = try FakeHome()
-        let binary = try setUp(home, output: try fixtureLine("agy-usage.json"))
-        try home.write(#"{"disableSlashCommands":true}"#, to: "\(profile)/antigravity-acp/settings.json")
-        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.slashCommandsDisabled))
-        #expect(!ran(binary))
-    }
-
     @Test func userSettingDisablingSlashCommandsBlocksTheCall() async throws {
         let home = try FakeHome()
         let binary = try setUp(home, output: try fixtureLine("agy-usage.json"))
         try home.write(#"{"disableSlashCommands": true}"#, to: ".gemini/antigravity-cli/settings.json")
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.slashCommandsDisabled))
+        #expect(!ran(binary))
+    }
+
+    @Test func unreadableSettingsBlockTheCall() async throws {
+        let home = try FakeHome()
+        let binary = try setUp(home, output: try fixtureLine("agy-usage.json"))
+        try home.write("{not json", to: ".gemini/antigravity-cli/settings.json")
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.slashCommandsDisabled))
         #expect(!ran(binary))
     }
@@ -204,20 +209,14 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.guardTripped))
     }
 
-    @Test func missingOrUnsafeInstall() async throws {
+    @Test func missingInstall() async throws {
         let home = try FakeHome()
-        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.notInstalled))
-        _ = try setUp(home, output: "{}")
-        try home.write(#"{"releaseId":"../../../bin"}"#, to: ".t3/tools/antigravity-acp/darwin-arm64/active.json")
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.notInstalled))
     }
 
     @Test func signedOut() async throws {
         let home = try FakeHome()
-        try home.write(#"{"releaseId":"\#(release)"}"#, to: ".t3/tools/antigravity-acp/darwin-arm64/active.json")
-        try FileManager.default.createDirectory(at: home.root.appendingPathComponent(profile), withIntermediateDirectories: true)
-        let dir = home.root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64/versions/\(release)")
-        try home.install("antigravity", at: dir, script: "echo \"Error: authentication required. Run 'antigravity' to log in\" >&2\nexit 1\n")
+        try home.install("agy", script: "echo \"Error: authentication required. Run 'agy' to log in\" >&2\nexit 1\n")
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.signedOut))
     }
 }

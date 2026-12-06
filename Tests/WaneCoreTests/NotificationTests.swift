@@ -96,7 +96,7 @@ import Testing
                                     current: reading(0.18, kind: .session, resetsAt: now.addingTimeInterval(108 * 60)),
                                     thresholds: thresholds, now: now, style: style)
         #expect(session[0].title == "Gemini 5h at 18%")
-        #expect(session[0].body == "Resets today 1:48 pm.")
+        #expect(session[0].body == "Resets in 1h 48m.")
     }
 
     @Test func offMeansNothingAndOldKeysArePruned() {

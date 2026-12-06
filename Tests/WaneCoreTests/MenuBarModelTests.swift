@@ -27,10 +27,10 @@ import Testing
     @Test func veniceIsSpokenNotDrawn() {
         var all = states
         all[.venice] = ProviderState(lastGood: Reading(provider: .venice, plan: nil, windows: [],
-                                                       balance: Balance(usd: 24.428443, diem: 0), fetchedAt: now))
+                                                       balance: Balance(usd: 25, diem: 0), fetchedAt: now))
         let model = MenuBarModel(states: all, enabled: [.claude, .venice], stale: [])
         #expect(model.bars.count == 4)
-        #expect(model.accessibilityLabel == "Wane: Claude 94% left, Venice $24.42")
+        #expect(model.accessibilityLabel == "Wane: Claude 94% left, Venice $25.00")
     }
 
     @Test func disabledMissingAndStale() {

@@ -13,12 +13,32 @@ public struct TextStyle: Sendable {
         return "\(Int((clamped * 100 + 1e-6).rounded(.down)))%"
     }
 
-    /// "Resets today 6:29 am", "Resets Sun 6:29 am"; "Resetting…" once it is past.
+    /// Resets closer than this count down ("in 1h 48m"); later ones show the clock time.
+    static let countdown: TimeInterval = 6 * 3600
+
+    /// "Resets in 1h 48m", "Resets today 6:29 am", "Resets Wed 2:45 am"; "Resetting…" once past.
     public func resets(at date: Date?, now: Date) -> String? {
         guard let time = resetTime(at: date, now: now) else { return nil }
-        if date!.timeIntervalSince(now) <= 0 { return time }
-        let relative = time.hasPrefix("Today ") || time.hasPrefix("Tomorrow ")
-        return "Resets " + (relative ? time.prefix(1).lowercased() + time.dropFirst() : time)
+        return sentence(time, date: date!, now: now)
+    }
+
+    /// Always the clock time, for the row tooltip: "Resets today 6:29 am".
+    public func resetsAt(_ date: Date?, now: Date) -> String? {
+        guard let date, let time = clockTime(date, now: now) else { return resets(at: date, now: now) }
+        return sentence(time, date: date, now: now)
+    }
+
+    private func sentence(_ time: String, date: Date, now: Date) -> String {
+        if date.timeIntervalSince(now) <= 0 { return time }
+        let lower = time.hasPrefix("Today ") || time.hasPrefix("Tomorrow ")
+        return "Resets " + (lower ? time.prefix(1).lowercased() + time.dropFirst() : time)
+    }
+
+    /// "1h 48m", "3h 06m", "13m"; minutes round up so it never reads 0m before the reset.
+    static func duration(_ seconds: TimeInterval) -> String {
+        let minutes = max(1, Int((seconds / 60).rounded(.up)))
+        let hours = minutes / 60, rest = minutes % 60
+        return hours > 0 ? "\(hours)h \(String(format: "%02d", rest))m" : "\(rest)m"
     }
 
     /// Whole cents, rounded down: a balance is never shown higher than it is.
@@ -42,11 +62,18 @@ public struct TextStyle: Sendable {
         return formatter.string(from: NSNumber(value: cents)) ?? "0.00"
     }
 
-    /// The reset alone, for the row's reset column: "Today 6:29 am", "Tomorrow 2:00 am",
-    /// "Wed 2:45 am", or the date when more than six days out.
+    /// The reset alone, for the row's reset column: "in 1h 48m" when close, else the clock time.
     public func resetTime(at date: Date?, now: Date) -> String? {
         guard let date else { return nil }
-        if date.timeIntervalSince(now) <= 0 { return "Resetting…" }
+        let seconds = date.timeIntervalSince(now)
+        if seconds <= 0 { return "Resetting…" }
+        if seconds < Self.countdown { return "in \(Self.duration(seconds))" }
+        return clockTime(date, now: now)
+    }
+
+    /// "Today 6:29 am", "Tomorrow 2:00 am", "Wed 2:45 am", or the date more than six days out.
+    func clockTime(_ date: Date, now: Date) -> String? {
+        guard date.timeIntervalSince(now) > 0 else { return nil }
         // Reset times arrive with sub-second jitter (05:59:59.56); show the minute they mean.
         let minute = Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded() * 60)
         var calendar = Calendar(identifier: .gregorian)

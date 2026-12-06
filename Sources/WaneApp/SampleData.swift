@@ -57,7 +57,7 @@ enum SampleData {
                 window(.monthly, 0.90, elapsed: 0.1),
             ], fetchedAt: now.addingTimeInterval(-120))),
             .venice: ProviderState(lastGood: Reading(provider: .venice, plan: nil, windows: [],
-                                                     balance: Balance(usd: 24.428443, diem: 0), fetchedAt: now.addingTimeInterval(-120))),
+                                                     balance: Balance(usd: 25, diem: 0), fetchedAt: now.addingTimeInterval(-120))),
         ]
     }
 }

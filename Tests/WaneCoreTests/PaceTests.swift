@@ -56,7 +56,7 @@ private func weekly(remaining: Double, elapsed: Double) -> Window {
         let gemini = weekly(remaining: 0.18, elapsed: 0.57)
         #expect(style.subline(gemini, now: now) == "Resets \(style.dayTime(gemini.resetsAt!))")
         let session = Window(kind: .session, remaining: 0.9, resetsAt: now.addingTimeInterval(108 * 60), duration: 5 * 3600)
-        #expect(style.subline(session, now: now) == "Resets today 1:48 pm")
+        #expect(style.subline(session, now: now) == "Resets in 1h 48m")
         let unknown = Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: week)
         #expect(style.subline(unknown, now: now) == "Reset time unknown")
     }

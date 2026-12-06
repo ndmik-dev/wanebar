@@ -4,13 +4,8 @@ import Testing
 @testable import WaneCore
 
 @Suite(.serialized) struct PauseUnderLockTests {
-    private let release = "1.5.17-test"
-
     private func gemini(_ home: FakeHome, output: String) throws -> URL {
-        try home.write(#"{"releaseId":"\#(release)"}"#, to: ".t3/tools/antigravity-acp/darwin-arm64/active.json")
-        try home.write(#"{"auth":{}}"#, to: ".t3/userdata/providers/antigravity/abc/antigravity-acp/settings.json")
-        let dir = home.root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64/versions/\(release)")
-        return try home.install("antigravity", at: dir, script: "touch \"$0.ran\"\ncat <<'JSON'\n\(output)\nJSON\n")
+        try home.install("agy", script: "touch \"$0.ran\"\ncat <<'JSON'\n\(output)\nJSON\n")
     }
 
     @Test func pauseRecordedElsewhereStopsTheCallUnderTheLock() async throws {

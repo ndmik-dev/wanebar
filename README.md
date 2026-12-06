@@ -5,10 +5,7 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/popover-dark.png">
-    <img src="docs/images/popover-light.png" width="330" alt="Wane popover: Claude, Codex, Gemini, OpenCode limits and a Venice balance">
-  </picture>
+  <img src="docs/images/popover-dark.png" width="330" alt="Wane popover: Claude, Codex, Gemini, OpenCode limits and a Venice balance">
 </p>
 
 <p align="center">
@@ -21,7 +18,7 @@
 tightest window. No colour, no numbers: just whether something is running low.
 
 **On click**, every window on one line: what's left, when it resets
-(`Today 6:29 am`, `Tomorrow 2:00 am`, `Wed 2:45 am`), and a tick where even
+(`in 1h 48m`, `Tomorrow 2:00 am`, `Wed 2:45 am`), and a tick where even
 spending would put you now. Fill left of the tick: you're spending faster.
 
 **Unprompted**, a notification when a window drops to 20% and 5%, and when it
@@ -36,7 +33,7 @@ spends no tokens, reads no OAuth tokens and calls no private endpoints.
 |---|---|
 | Claude | `claude` control request `get_usage` |
 | Codex | `codex app-server` `account/rateLimits/read` |
-| Gemini | Antigravity CLI `/usage`, guarded against ever reaching the model |
+| Gemini | Antigravity CLI `agy -p /usage`, guarded against ever reaching the model |
 | OpenCode | `opencode api --standalone experimental.usage.limits` |
 | Venice | no CLI: one `GET` for the balance, key from your Keychain |
 
@@ -48,6 +45,10 @@ update checks. Details and hard rules: [docs/SPEC.md](docs/SPEC.md).
 ```sh
 Scripts/bundle.sh --install   # builds Wane.app into /Applications
 ```
+
+Wane tracks whichever of `claude`, `codex`, `agy` and `opencode` are
+installed and signed in; the rest show "not found". Antigravity's CLI:
+`curl -fsSL https://antigravity.google/cli/install.sh | bash`.
 
 For Venice, put the API key in the Keychain once (you're prompted for it, so
 it never lands in shell history):
@@ -65,10 +66,10 @@ swift run wane --resume gemini   # after a guard pause
 ```
 
 ```
-Claude    5h        77%  resets today 3:10 am
+Claude    5h        77%  resets in 1h 48m
 Codex     Week      34%  resets Thu 12:50 pm
 OpenCode  Month     89%  resets Jan 4 12:00 am
-Venice    USD    $24.42  balance
+Venice    USD    $25.00  balance
 ```
 
-macOS 14+ · Swift 6 · SwiftPM, no Xcode project.
+macOS 14+ · Swift 6 · SwiftPM, no Xcode project · [MIT](LICENSE)

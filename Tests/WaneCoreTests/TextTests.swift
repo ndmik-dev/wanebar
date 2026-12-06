@@ -55,10 +55,21 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
 
     /// Always the day and time, even within the next 24 hours.
     @Test func resetsSoonStillShowDayAndTime() {
-        #expect(style.resets(at: now.addingTimeInterval(108 * 60), now: now) == "Resets today 1:48 pm")
-        #expect(style.resetTime(at: now.addingTimeInterval(108 * 60), now: now) == "Today 1:48 pm")
+        #expect(style.resets(at: now.addingTimeInterval(108 * 60), now: now) == "Resets in 1h 48m")
+        #expect(style.resetTime(at: now.addingTimeInterval(108 * 60), now: now) == "in 1h 48m")
+        // The tooltip keeps the clock time.
+        #expect(style.resetsAt(now.addingTimeInterval(108 * 60), now: now) == "Resets today 1:48 pm")
         #expect(style.resetTime(at: now.addingTimeInterval(-5), now: now) == "Resetting…")
         #expect(style.resetTime(at: nil, now: now) == nil)
+    }
+
+    /// Under six hours away a countdown reads faster than a clock time; minutes round up.
+    @Test func soonResetsCountDown() {
+        #expect(style.resetTime(at: now.addingTimeInterval(186 * 60), now: now) == "in 3h 06m")
+        #expect(style.resetTime(at: now.addingTimeInterval(12 * 60 + 5), now: now) == "in 13m")
+        #expect(style.resetTime(at: now.addingTimeInterval(20), now: now) == "in 1m")
+        #expect(style.resetTime(at: now.addingTimeInterval(6 * 3600 - 30), now: now) == "in 6h 00m")
+        #expect(style.resetTime(at: now.addingTimeInterval(6 * 3600), now: now) == "Today 6:00 pm")
     }
 
     /// Today and tomorrow by the calendar day in the shown time zone, not by 24-hour distance.

@@ -74,7 +74,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         let reading = try VeniceParser.balance(fixture("venice-rate-limits.json"), status: 200, now: now).get()
         #expect(reading.provider == .venice)
         #expect(reading.windows.isEmpty)
-        #expect(reading.balance == Balance(usd: 24.428443, diem: 0))
+        #expect(reading.balance == Balance(usd: 25, diem: 0))
         #expect(reading.tightest == nil)
     }
 
@@ -90,7 +90,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
     }
 
     @Test func money() {
-        #expect(TextStyle.money(24.428443) == "$24.42")
+        #expect(TextStyle.money(12.345678) == "$12.34")
         #expect(TextStyle.money(0) == "$0.00")
         #expect(TextStyle.money(1234.5) == "$1,234.50")
         #expect(TextStyle.diem(12.5) == "12.50")
@@ -125,7 +125,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
             return (body, 200)
         })
         let reading = try await provider.fetch().get()
-        #expect(reading.balance?.usd == 24.428443)
+        #expect(reading.balance?.usd == 25)
         #expect(await seen.value == "k-123")
         #expect(home.recorded(security, "args") == ["find-generic-password", "-s", "agent-sync", "-a", "venice", "-w"])
         let json = String(decoding: try JSONEncoder().encode(Snapshot(readings: [reading])), as: UTF8.self)

@@ -29,6 +29,31 @@ enum Palette {
     static func error(_ scheme: ColorScheme) -> Color {
         level(.critical, scheme)!
     }
+
+    // Surfaces and text are opaque, resolved per scheme: semi-transparent fills and
+    // vibrant semantic styles let the desktop show through inside the menu bar window.
+    private static func hex(_ value: UInt32) -> Color {
+        Color(red: Double(value >> 16 & 0xFF) / 255, green: Double(value >> 8 & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+    }
+    private static func pick(_ scheme: ColorScheme, _ dark: UInt32, _ light: UInt32) -> Color {
+        hex(scheme == .dark ? dark : light)
+    }
+
+    static func background(_ s: ColorScheme) -> Color { pick(s, 0x1E1E1E, 0xFFFFFF) }
+    static func card(_ s: ColorScheme) -> Color { pick(s, 0x29292B, 0xF5F5F7) }
+    static func cardBorder(_ s: ColorScheme) -> Color { pick(s, 0x353538, 0xE5E5EA) }
+    static func track(_ s: ColorScheme) -> Color { pick(s, 0x3D3D40, 0xE1E1E6) }
+    static func healthyFill(_ s: ColorScheme, increased: Bool) -> Color {
+        increased ? pick(s, 0xC7C7CC, 0x636366) : pick(s, 0x98989D, 0x8E8E93)
+    }
+    static func tick(_ s: ColorScheme) -> Color { pick(s, 0xE5E5EA, 0x3A3A3C) }
+    static func text(_ s: ColorScheme) -> Color { pick(s, 0xF2F2F7, 0x1D1D1F) }
+    static func quietValue(_ s: ColorScheme) -> Color { pick(s, 0xD1D1D6, 0x3A3A3C) }
+    static func secondary(_ s: ColorScheme) -> Color { pick(s, 0xA1A1A6, 0x6E6E73) }
+    static func tertiary(_ s: ColorScheme) -> Color { pick(s, 0x6E6E73, 0xAEAEB2) }
+    static func neutralFill(_ s: ColorScheme) -> Color { pick(s, 0x38383B, 0xE8E8ED) }
+    static func lowFill(_ s: ColorScheme) -> Color { pick(s, 0x40341F, 0xF7EBDA) }
+    static func errorFill(_ s: ColorScheme) -> Color { pick(s, 0x432826, 0xFBE7E8) }
 }
 
 struct PopoverView: View {
@@ -45,7 +70,7 @@ struct PopoverView: View {
                 }
                 if visibleProviders.isEmpty {
                     Text("All providers are off. Turn one on in Settings.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Palette.secondary(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 11).padding(.vertical, 10)
                 }
@@ -54,6 +79,8 @@ struct PopoverView: View {
             footer
         }
         .frame(width: 330)
+        // Opaque on purpose: over a light desktop the translucent dark material washes out to grey.
+        .background(Palette.background(scheme))
         .onAppear {
             model.refresh(.popoverOpened)
             model.refreshLaunchAtLogin()
@@ -66,11 +93,11 @@ struct PopoverView: View {
 
     private var header: some View {
         HStack {
-            Text("Wane").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            Text("Wane").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary(scheme))
             Spacer()
             if let updated = model.updatedAt {
                 Text(TextStyle.updated(updated, now: model.now))
-                    .font(.system(size: 11)).foregroundStyle(.tertiary)
+                    .font(.system(size: 11)).foregroundStyle(Palette.tertiary(scheme))
             }
         }
         .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 7)
@@ -82,10 +109,7 @@ struct PopoverView: View {
         HStack(spacing: 6) {
             Spacer()
             Button { model.refresh(.manual) } label: {
-                Image(systemName: "arrow.clockwise")
-                    .rotationEffect(.degrees(refreshing && !reduceMotion ? 360 : 0))
-                    .animation(refreshing && !reduceMotion ? .linear(duration: 1).repeatForever(autoreverses: false) : .default,
-                               value: refreshing)
+                RefreshIcon(spinning: refreshing && !reduceMotion)
                     .opacity(refreshing && reduceMotion ? 0.45 : 1)
                     .frame(width: 26, height: 24)
             }
@@ -105,7 +129,7 @@ struct PopoverView: View {
             .menuIndicator(.hidden)
             .fixedSize()
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Palette.secondary(scheme))
         .padding(.horizontal, 10).padding(.vertical, 6)
     }
 }
@@ -125,10 +149,10 @@ struct ProviderBlock: View {
             HStack(spacing: 7) {
                 Circle().fill(Palette.dot(provider)).frame(width: 7, height: 7)
                     .opacity(stale || state.lastGood == nil ? 0.4 : 1)
-                Text(provider.name).font(.system(size: 13, weight: .semibold))
+                Text(provider.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text(scheme))
                     .opacity(stale || state.lastGood == nil ? 0.6 : 1)
                 if let plan = state.lastGood?.plan ?? Self.fallbackPlan[provider] {
-                    Text(plan).font(.system(size: 11)).foregroundStyle(.secondary).opacity(0.8)
+                    Text(plan).font(.system(size: 11)).foregroundStyle(Palette.secondary(scheme))
                 }
                 Spacer()
                 tag
@@ -154,26 +178,27 @@ struct ProviderBlock: View {
                 errorLine(error)
             } else if state.lastGood == nil {
                 Text(model.store.refreshing.contains(provider) ? "Asking \(provider.cliName)…" : "Waiting for the first reading.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(Palette.secondary(scheme))
             }
         }
         .padding(.horizontal, 11).padding(.vertical, 8)
         .background {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035))
+                .fill(Palette.card(scheme))
                 .overlay {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.09 : 0.06), lineWidth: 0.5)
+                        .strokeBorder(Palette.cardBorder(scheme), lineWidth: 0.5)
                 }
         }
     }
 
     @ViewBuilder private var tag: some View {
         if stale, let fetched = state.lastGood?.fetchedAt {
-            Pill(text: TextStyle.age(fetched, now: model.now), color: .secondary, fill: Color.primary.opacity(0.08))
+            Pill(text: TextStyle.age(fetched, now: model.now), color: Palette.secondary(scheme), fill: Palette.neutralFill(scheme))
         } else if let tightest = state.lastGood?.tightest, let color = Palette.level(Level(remaining: tightest.remaining), scheme) {
             let level = Level(remaining: tightest.remaining)
-            Pill(text: "Low", color: Palette.levelText(level, scheme) ?? color, fill: color.opacity(scheme == .dark ? 0.18 : 0.12))
+            Pill(text: "Low", color: Palette.levelText(level, scheme) ?? color,
+                 fill: level == .critical ? Palette.errorFill(scheme) : Palette.lowFill(scheme))
         }
     }
 
@@ -183,20 +208,34 @@ struct ProviderBlock: View {
         let alarming = retrying || error.pausesProvider
         Text(retrying ? "\(message.dropLast(message.hasSuffix(".") ? 1 : 0)). Retrying at \(TextStyle(timeZone: .current).time(state.nextAttempt))." : message)
             .font(.system(size: 11))
-            .foregroundStyle(alarming ? Palette.error(scheme) : .primary.opacity(0.75))
+            .foregroundStyle(alarming ? Palette.error(scheme) : Palette.secondary(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(alarming ? Palette.error(scheme).opacity(scheme == .dark ? 0.14 : 0.08) : Color.primary.opacity(0.06)))
+                .fill(alarming ? Palette.errorFill(scheme) : Palette.neutralFill(scheme)))
             .padding(.top, state.lastGood == nil ? 0 : 6)
     }
 }
 
+/// The refresh arrow, turning once a second while a refresh runs. The angle comes from the clock,
+/// not from an implicit repeating animation, which would also animate the icon's position.
+struct RefreshIcon: View {
+    let spinning: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !spinning)) { context in
+            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+            Image(systemName: "arrow.clockwise")
+                .rotationEffect(.degrees(spinning ? turn * 360 : 0))
+        }
+    }
+}
+
 /// A small status tag: "Low", "47m old".
-struct Pill<Style: ShapeStyle>: View {
+struct Pill: View {
     let text: String
-    let color: Style
+    let color: Color
     let fill: Color
 
     var body: some View {
@@ -230,15 +269,15 @@ struct WindowRow: View {
     var body: some View {
         HStack(spacing: RowGrid.gap) {
             Text(TextStyle.label(kind: window.kind, duration: window.duration))
-                .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                .font(.system(size: 11.5)).foregroundStyle(Palette.secondary(scheme))
                 .frame(width: RowGrid.label, alignment: .leading)
             bar
             Text(TextStyle().resetTime(at: window.resetsAt, now: now) ?? "—")
                 .font(.system(size: 10.5)).monospacedDigit()
-                .foregroundStyle(.secondary).opacity(contrast == .increased ? 0.9 : 0.78)
+                .foregroundStyle(contrast == .increased ? Palette.text(scheme) : Palette.secondary(scheme))
                 .lineLimit(1)
                 .frame(width: RowGrid.reset, alignment: .trailing)
-                .help(TextStyle().resets(at: window.resetsAt, now: now) ?? "Reset time unknown")
+                .help(TextStyle().resetsAt(window.resetsAt, now: now) ?? "Reset time unknown")
             percent
         }
         .frame(height: RowGrid.height)
@@ -249,7 +288,7 @@ struct WindowRow: View {
         let alert = Palette.levelText(level, scheme)
         return Text(TextStyle.percent(window.remaining))
             .font(.system(size: alert == nil ? 12 : 12.5, weight: alert == nil ? .medium : .semibold)).monospacedDigit()
-            .foregroundStyle(alert ?? Color.primary.opacity(0.82))
+            .foregroundStyle(alert ?? Palette.quietValue(scheme))
             .contentTransition(reduceMotion ? .identity : .numericText(value: window.remaining))
             .animation(motion, value: window.remaining)
             .lineLimit(1)
@@ -257,9 +296,7 @@ struct WindowRow: View {
     }
 
     private var fill: Color {
-        if let color = Palette.level(level, scheme) { return color }
-        let opacity = contrast == .increased ? 0.65 : (scheme == .dark ? 0.52 : 0.40)
-        return Color.primary.opacity(opacity)
+        Palette.level(level, scheme) ?? Palette.healthyFill(scheme, increased: contrast == .increased)
     }
 
     private var bar: some View {
@@ -268,7 +305,7 @@ struct WindowRow: View {
             let width = geometry.size.width
             let tick = pace.even.map { min(max(width * $0, 2), width - 2) }
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(scheme == .dark ? 0.14 : 0.10)).frame(height: 6)
+                Capsule().fill(Palette.track(scheme)).frame(height: 6)
                 Capsule().fill(fill)
                     .frame(width: max(window.remaining > 0 ? 3 : 0, width * window.remaining), height: 6)
                     .animation(motion, value: window.remaining)
@@ -281,7 +318,7 @@ struct WindowRow: View {
             .compositingGroup()
             .overlay(alignment: .leading) {
                 if let tick {
-                    Capsule().fill(Color.primary.opacity(0.85)).frame(width: 1.5, height: 9).offset(x: tick - 0.75)
+                    Capsule().fill(Palette.tick(scheme)).frame(width: 1.5, height: 9).offset(x: tick - 0.75)
                 }
             }
             .frame(maxHeight: .infinity)
@@ -296,14 +333,16 @@ struct ValueRow: View {
     let label: String
     let caption: String
     let value: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: RowGrid.gap) {
-            Text(label).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 11.5)).foregroundStyle(Palette.secondary(scheme))
                 .frame(width: RowGrid.label, alignment: .leading)
-            Text(caption).font(.system(size: 10.5)).foregroundStyle(.secondary).opacity(0.78)
+            Text(caption).font(.system(size: 10.5)).foregroundStyle(Palette.secondary(scheme))
             Spacer(minLength: 0)
             Text(value).font(.system(size: 13, weight: .semibold)).monospacedDigit().lineLimit(1)
+                .foregroundStyle(Palette.text(scheme))
         }
         .frame(height: RowGrid.height)
     }

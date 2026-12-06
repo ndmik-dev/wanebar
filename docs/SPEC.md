@@ -35,9 +35,8 @@ spec wins.
    `$TMPDIR`, each removed when its call ends. (The debug render of
    `WANE_SAMPLE=1 WANE_RENDER=<dir>` writes only under `/tmp` or `$TMPDIR`
    and never touches preferences.) Outside the CLIs themselves it reads only
-   `~/.t3/tools/antigravity-acp/…/active.json`, the listing of
-   `~/.t3/userdata/providers/antigravity/`, and the two Antigravity
-   `settings.json` files of §3.4 (only the `disableSlashCommands` key), and
+   the Antigravity `settings.json` of §3.4 (only the `disableSlashCommands`
+   key), and
    the Venice API key from the Keychain through `/usr/bin/security` (§3.6),
    which is held in memory for the one request and never stored or logged.
 5. Account identifiers (email, organisation, account id, user id) are never
@@ -84,21 +83,21 @@ between calls).
 
 Fixtures captured from these exact calls on 2026-11-30 are in
 `Tests/WaneCoreTests/Fixtures/` (account fields removed). Versions at capture:
-Claude Code 2.1.332, Codex CLI 0.172.0, Antigravity CLI 1.5.17 (T3-bundled).
+Claude Code 2.1.332, Codex CLI 0.172.0, Antigravity CLI 1.5.17 (re-checked
+2026-12-06 with the standalone `agy` 1.5.25: same answer).
 
 ### 3.1 Binary lookup
 
 A GUI app does not get the shell's `PATH`, and Wane does not start a login
-shell to find one. For `claude` and `codex`, the first executable file of:
-`~/.local/bin/<name>`, `/opt/homebrew/bin/<name>`, `/usr/local/bin/<name>`.
-None → `notInstalled`.
+shell to find one. For `claude`, `codex`, `agy` (Antigravity) and `opencode`,
+the first executable file of: `~/.local/bin/<name>`,
+`/opt/homebrew/bin/<name>`, `/usr/local/bin/<name>`. None → `notInstalled`.
 
-Antigravity: `~/.t3/tools/antigravity-acp/darwin-arm64/active.json` →
-`releaseId`; binary is `…/darwin-arm64/versions/<releaseId>/antigravity`.
-Profile (`GEMINI_HOME`): the only directory in
-`~/.t3/userdata/providers/antigravity/`; if there are several, the most
-recently modified one, and Settings shows the first 8 characters of its
-name. Missing → `notInstalled`.
+Antigravity is the standalone CLI (`curl -fsSL
+https://antigravity.google/cli/install.sh | bash`, installs `~/.local/bin/agy`),
+signed in on its own. The copy bundled with T3 Code is never used: Google
+warned that third-party use of its quota API can get an account flagged,
+and Wane asks only the CLI the owner installed.
 
 Environment for every child, nothing inherited: `HOME`, `USER`, `LOGNAME`,
 `LANG=en_US.UTF-8`, `TMPDIR`, `PATH=<binary's directory>:/usr/bin:/bin:/usr/sbin:/sbin`,
@@ -172,8 +171,7 @@ out. `rateLimitsByLimitId`, credits and reset credits are ignored.
 ### 3.4 Gemini — Antigravity `/usage`
 
 ```
-GEMINI_HOME=<profile> \
-  <antigravity binary> -p /usage --output-format json \
+agy -p /usage --output-format json \
   --settings '{"disableSlashCommands":false}'
 ```
 
@@ -187,9 +185,9 @@ stdin `/dev/null`, timeout 60 s. Measured: ~2 s, `num_turns 0`,
 become a model turn. The docs do not say whether `--settings` overrides a
 file setting. So:
 
-1. Pre-check: before each call, read `<profile>/antigravity-acp/settings.json`
-   and `~/.gemini/antigravity-cli/settings.json` (each if present). Any
-   `"disableSlashCommands": true` → `slashCommandsDisabled`, no call.
+1. Pre-check: before each call, read `~/.gemini/antigravity-cli/settings.json`
+   if present. `"disableSlashCommands": true`, or a file that is not JSON →
+   `slashCommandsDisabled`, no call.
 2. Force: pass `--settings '{"disableSlashCommands":false}'` as above.
 3. Post-check, whenever stdout is a JSON object and before the exit code is
    considered: the answer must have numeric `num_turns == 0` and
@@ -317,12 +315,14 @@ ending left of the tick says it, and the fill colour still means only the
 
 - Percent: `floor(remaining × 100 + 1e-6)` + "%" (so 0.2 shows 20%, 0.9999
   shows 99%; "100%" only when remaining is 1).
-- Reset: always the day and time, rounded to the minute: "Today 6:29 am",
-  "Tomorrow 2:00 am" (by calendar day in the local time zone), else
-  "Wed 2:45 am"; more than 6 days away the weekday is ambiguous, so the
-  date: "Jan 3 12:00 am". Past → "Resetting…". The CLI, notifications and
-  the row tooltip prefix it: "Resets today 6:29 am", "Resets Wed 2:45 am".
-- Money: "$24.42", whole cents rounded down, so a balance never shows
+- Reset: under 6 hours away a countdown, "in 1h 48m" ("in 13m"; minutes
+  round up). Otherwise the day and time, rounded to the minute: "Today
+  6:29 am", "Tomorrow 2:00 am" (by calendar day in the local time zone),
+  else "Wed 2:45 am"; more than 6 days away the weekday is ambiguous, so the
+  date: "Jan 3 12:00 am". Past → "Resetting…". The CLI and notifications
+  prefix it: "Resets in 1h 48m", "Resets today 6:29 am". The row tooltip
+  always gives the clock time.
+- Money: "$12.34", whole cents rounded down, so a balance never shows
   more than it is.
 - Window labels: session "5h", weekly "Week", monthly "Month", other by
   duration ("30d", "24h").
@@ -353,11 +353,16 @@ amber for low, red for critical, on the fill and the value.
   popover; the accessibility label speaks them.
 - No colour, ever. The image is regenerated only when a value changes.
 - Accessibility label: "Wane: Claude 94%, Codex 58%, Gemini 18%, OpenCode
-  82% left, Venice $24.42".
+  82% left, Venice $25.00".
 
 ### 6.2 Popover
 
-`MenuBarExtra` with `.window` style, width 330 pt. As in the mockup:
+`MenuBarExtra` with `.window` style, width 330 pt. Every surface and text
+colour is opaque and set per scheme (background #1E1E1E / #FFFFFF, card
+#29292B / #F5F5F7, track #3D3D40 / #E1E1E6, healthy fill #98989D /
+#8E8E93, secondary text #A1A1A6 / #6E6E73): the translucent material and
+semi-transparent or vibrant fills let the desktop show through, washing
+the popover out over a light desktop and muddying it over a dark one. As in the mockup:
 
 - Header: "Wane", right side "Updated 2m ago".
 - Header: "Wane" 12 pt medium secondary, "Updated 2m ago" 11 pt tertiary.
@@ -375,7 +380,7 @@ amber for low, red for critical, on the fill and the value.
   #A85B00 in light mode for contrast). The pace tick (§5.1) is a 1.5 × 9 pt
   capsule at 85% primary in a 3.5 pt gap cut through track and fill.
   No sub-line and no compact mode.
-- Venice: a value row, "USD · Balance · $24.42" (amount 13 pt semibold,
+- Venice: a value row, "USD · Balance · $25.00" (amount 13 pt semibold,
   right-aligned), no track; a second "DIEM · Daily allowance" row only when
   DIEM is not 0.
 - Motion: bars and numbers ease to new values (snappy 0.3 s, numeric text
@@ -386,7 +391,8 @@ amber for low, red for critical, on the fill and the value.
   only. Messages, fixed per code:
   - `notInstalled`: "<CLI> not found."
   - `signedOut`: "Signed out of <CLI>. Sign in again from <where>." (Claude
-    and Codex: "the <name> CLI"; Gemini: "T3 Code")
+    and Codex: "the <name> CLI"; Gemini: "Signed out of the Antigravity
+    CLI. Sign in again by running agy.")
   - `timedOut`: "<CLI> did not answer in time."
   - `exited` / `malformed`: "<CLI> returned an error." / "<CLI> returned
     something Wane cannot read."
@@ -403,7 +409,7 @@ amber for low, red for critical, on the fill and the value.
 ### 6.3 Settings window
 
 Providers: a switch per provider with its source line ("get_usage · no
-tokens", "app-server · no tokens", "agy /usage · T3 profile", "opencode
+tokens", "app-server · no tokens", "agy /usage · no tokens", "opencode
 usage limits · no tokens", "api.venice.ai balance · key in Keychain") and
 current status. Behaviour: Refresh every, Notify (20% and 5%
 / 5% only / Off), Launch at login (`SMAppService.mainApp`).
@@ -441,14 +447,13 @@ parsers, process runner, providers, pace, scheduler, ledger), `WaneApp`
 `/Applications` and restarts it.
 
 The `wane` CLI: `wane` prints one line per window
-(`Codex  Week  58%  resets Fri 10:20 pm`; Venice: `Venice  USD  $24.42  balance`);
+(`Codex  Week  58%  resets Fri 10:20 pm`; Venice: `Venice  USD  $25.00  balance`);
 `wane --json` prints the readings and error codes as JSON;
 `wane --resume <provider>` lifts a guard pause. Exit 0 if at least one
 provider answered. Ctrl-C kills the CLIs' process groups at once.
 
 ## 9. Later, not in plan 1
 
-- Serve Gemini to T3 Code from Wane, if T3 needs Antigravity quota again.
 - Codex free rate-limit reset credits (`rateLimitResetCredits`).
 - Claude per-model weekly limits (`rate_limits.limits[]` with `scope`) and
   the Antigravity "Claude and GPT models" group, if they ever matter.

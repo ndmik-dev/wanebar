@@ -19,9 +19,6 @@ public struct Paths: Sendable {
         ])
     }
 
-    var t3: URL { home.appendingPathComponent(".t3") }
-    var antigravityTools: URL { t3.appendingPathComponent("tools/antigravity-acp/darwin-arm64") }
-    var antigravityProfiles: URL { t3.appendingPathComponent("userdata/providers/antigravity") }
     var antigravityUserSettings: URL { home.appendingPathComponent(".gemini/antigravity-cli/settings.json") }
     var lockDirectory: URL { home.appendingPathComponent("Library/Application Support/Wane/locks") }
     public var stateFile: URL { home.appendingPathComponent("Library/Application Support/Wane/state.json") }
@@ -170,7 +167,7 @@ public struct CodexProvider: UsageProvider {
     }
 }
 
-// MARK: - Gemini through Antigravity (SPEC §3.4)
+// MARK: - Gemini through the Antigravity CLI (SPEC §3.4)
 
 public struct GeminiProvider: UsageProvider {
     public let provider = Provider.gemini
@@ -186,44 +183,19 @@ public struct GeminiProvider: UsageProvider {
 
     static let arguments = ["-p", "/usage", "--output-format", "json", "--settings", #"{"disableSlashCommands":false}"#]
 
-    public struct Location: Equatable, Sendable {
-        public var binary: URL
-        public var profile: URL
-    }
-
-    public func locate() -> Location? {
-        let tools = paths.antigravityTools
-        guard let data = try? Data(contentsOf: tools.appendingPathComponent("active.json")),
-              let release = JSON.object(data)?["releaseId"] as? String,
-              !release.isEmpty, !release.contains("/"), !release.contains("..") else { return nil }
-        let binary = tools.appendingPathComponent("versions/\(release)/antigravity")
-        guard FileManager.default.isExecutableFile(atPath: binary.path) else { return nil }
-        let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey]
-        let profiles = (try? FileManager.default.contentsOfDirectory(at: paths.antigravityProfiles,
-                                                                     includingPropertiesForKeys: keys)) ?? []
-        let directories = profiles.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-        let newest = directories.max {
-            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return a < b
-        }
-        return newest.map { Location(binary: binary, profile: $0) }
-    }
-
-    /// Pre-check: any settings file that sets (or might set) `disableSlashCommands`.
-    func slashCommandsDisabled(profile: URL) -> Bool {
-        [profile.appendingPathComponent("antigravity-acp/settings.json"), paths.antigravityUserSettings].contains { url in
-            guard FileManager.default.fileExists(atPath: url.path) else { return false }
-            guard let data = try? Data(contentsOf: url) else { return true }
-            return AntigravityParser.disablesSlashCommands(data)
-        }
+    /// Pre-check: a settings file that sets (or might set) `disableSlashCommands`.
+    func slashCommandsDisabled() -> Bool {
+        let url = paths.antigravityUserSettings
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        guard let data = try? Data(contentsOf: url) else { return true }
+        return AntigravityParser.disablesSlashCommands(data)
     }
 
     public func fetch() async -> Result<Reading, FetchError> {
-        guard let location = locate() else { return .failure(.notInstalled) }
-        if slashCommandsDisabled(profile: location.profile) { return .failure(.slashCommandsDisabled) }
-        let env = paths.environment(for: location.binary, extra: ["GEMINI_HOME": location.profile.path])
-        let spec = ProcessSpec(executable: location.binary, arguments: Self.arguments, environment: env, interactive: false)
+        guard let binary = paths.binary("agy") else { return .failure(.notInstalled) }
+        if slashCommandsDisabled() { return .failure(.slashCommandsDisabled) }
+        let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
+                               environment: paths.environment(for: binary), interactive: false)
         let deadline = Date().addingTimeInterval(timeout)
         return await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard let output = await child.collect(until: deadline) else { return .failure(.timedOut) }

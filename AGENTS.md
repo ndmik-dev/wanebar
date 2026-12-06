@@ -46,8 +46,8 @@ Plans mark **Codex review gate** points. At each gate, before the next task:
 1. Ask Codex for a review (T3 `delegate_task` with the Codex provider) with
    this prompt, filling the brackets:
 
-   > Review only: do not edit or create files. Repository:
-   > /Users/ndmik/Desktop/dev-projects/wane. Read AGENTS.md, docs/SPEC.md and
+   > Review only: do not edit or create files. Repository: [absolute
+   > path of this checkout]. Read AGENTS.md, docs/SPEC.md and
    > [plan file], then the changes of [tasks N–M] (`git diff [base]..HEAD`).
    > Report, most severe first, with file:line: (1) violations of the spec's
    > hard rules; (2) inputs from the plan's Review focus list, or any other
