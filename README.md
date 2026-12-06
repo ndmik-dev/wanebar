@@ -1,39 +1,74 @@
-# Wane
+<h1 align="center">Wane</h1>
 
-A macOS menu bar app that shows how much is left of the Claude Code, Codex
-and Gemini (Antigravity) subscription limits, and whether the weekly quota
-will last until it resets.
+<p align="center">
+  How much of your AI coding subscriptions is left, one glance from the menu bar.
+</p>
 
-Three bars in the menu bar, one per provider, each as full as the tightest
-window of that provider. A click shows every window with its reset time and
-pace. Notifications at 20% and 5%, and when a low window resets.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/popover-dark.png">
+    <img src="docs/images/popover-light.png" width="330" alt="Wane popover: Claude, Codex, Gemini, OpenCode limits and a Venice balance">
+  </picture>
+</p>
 
-## How it reads limits
+<p align="center">
+  Claude Code · Codex · Gemini (Antigravity) · OpenCode Go · Venice
+</p>
 
-Only through the official CLIs on this Mac, the way their own `/usage`
-screens do, and without spending tokens:
+---
 
-| Provider | Call |
+**In the menu bar**, four slim bars, one per subscription, each as full as its
+tightest window. No colour, no numbers: just whether something is running low.
+
+**On click**, every window on one line: what's left, when it resets
+(`Today 6:29 am`, `Tomorrow 2:00 am`, `Wed 2:45 am`), and a tick where even
+spending would put you now. Fill left of the tick: you're spending faster.
+
+**Unprompted**, a notification when a window drops to 20% and 5%, and when it
+comes back after a reset.
+
+## Nothing borrowed
+
+Wane asks the official CLIs, the same way their own `/usage` screens do. It
+spends no tokens, reads no OAuth tokens and calls no private endpoints.
+
+| | Source |
 |---|---|
-| Claude | `claude -p --input-format stream-json …` + control request `get_usage` |
-| Codex | `codex app-server --stdio` + `account/rateLimits/read` |
-| Gemini | T3 Code's Antigravity CLI: `antigravity -p /usage --output-format json` |
+| Claude | `claude` control request `get_usage` |
+| Codex | `codex app-server` `account/rateLimits/read` |
+| Gemini | Antigravity CLI `/usage`, guarded against ever reaching the model |
+| OpenCode | `opencode api --standalone experimental.usage.limits` |
+| Venice | no CLI: one `GET` for the balance, key from your Keychain |
 
-Wane makes no network requests itself and never reads tokens or credential
-files. Antigravity is guarded: Wane does not call it when slash commands are
-disabled in its settings, and pauses it if the CLI ever reports a model turn
-or tokens for a quota check. See [docs/SPEC.md](docs/SPEC.md).
+The Venice balance is the only request Wane makes itself. No telemetry, no
+update checks. Details and hard rules: [docs/SPEC.md](docs/SPEC.md).
 
-## Build and install
+## Install
 
-    swift build
-    swift test
-    Scripts/bundle.sh --install     # build/Wane.app → /Applications, ad-hoc signed
+```sh
+Scripts/bundle.sh --install   # builds Wane.app into /Applications
+```
 
-The `wane` CLI prints the same readings:
+For Venice, put the API key in the Keychain once (you're prompted for it, so
+it never lands in shell history):
 
-    swift run wane
-    swift run wane --json
-    swift run wane --resume gemini  # after a guard pause
+```sh
+security add-generic-password -s wane -a venice -w
+```
 
-macOS 14+, Apple Silicon. SwiftPM only, no Xcode project.
+## CLI
+
+```sh
+swift run wane          # one line per window
+swift run wane --json
+swift run wane --resume gemini   # after a guard pause
+```
+
+```
+Claude    5h        77%  resets today 3:10 am
+Codex     Week      34%  resets Thu 12:50 pm
+OpenCode  Month     89%  resets Jan 4 12:00 am
+Venice    USD    $24.42  balance
+```
+
+macOS 14+ · Swift 6 · SwiftPM, no Xcode project.
