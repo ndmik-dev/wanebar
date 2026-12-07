@@ -1,4 +1,4 @@
-# Wane
+# WaneBar
 
 A macOS menu bar app for one person: it shows how much is left of the Claude
 Code, Codex, Gemini (Antigravity) and OpenCode Go subscription limits, read

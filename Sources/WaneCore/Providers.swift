@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where Wane looks (SPEC §3.1). Tests pass temporary roots.
+/// Where WaneBar looks (SPEC §3.1). Tests pass temporary roots.
 public struct Paths: Sendable {
     public var home: URL
     public var binaryDirectories: [URL]
@@ -20,8 +20,18 @@ public struct Paths: Sendable {
     }
 
     var antigravityUserSettings: URL { home.appendingPathComponent(".gemini/antigravity-cli/settings.json") }
-    var lockDirectory: URL { home.appendingPathComponent("Library/Application Support/Wane/locks") }
-    public var stateFile: URL { home.appendingPathComponent("Library/Application Support/Wane/state.json") }
+    var supportFolder: URL { home.appendingPathComponent("Library/Application Support/WaneBar") }
+    var lockDirectory: URL { supportFolder.appendingPathComponent("locks") }
+    public var stateFile: URL { supportFolder.appendingPathComponent("state.json") }
+
+    /// The app used to be called Wane: its folder moves to the new name once, unless the new one
+    /// already exists. A failed move leaves both alone; the app then starts from an empty state.
+    public func adoptOldSupportFolder() {
+        let old = home.appendingPathComponent("Library/Application Support/Wane")
+        let files = FileManager.default
+        guard files.fileExists(atPath: old.path), !files.fileExists(atPath: supportFolder.path) else { return }
+        try? files.moveItem(at: old, to: supportFolder)
+    }
 
     func binary(_ name: String) -> URL? {
         binaryDirectories.map { $0.appendingPathComponent(name) }
@@ -248,7 +258,7 @@ public struct VeniceProvider: UsageProvider {
     var request: Request
     var now: @Sendable () -> Date
 
-    /// Keychain items tried in order, account "venice": Wane's own, then the one agent-sync keeps.
+    /// Keychain items tried in order, account "venice": WaneBar's own (service `wane`, like the CLI), then the one agent-sync keeps.
     static let keychainServices = ["wane", "agent-sync"]
     static let endpoint = URL(string: "https://api.venice.ai/api/v1/api_keys/rate_limits")!
 
@@ -287,7 +297,7 @@ public struct VeniceProvider: UsageProvider {
         return nil
     }
 
-    /// The one network request Wane makes itself (SPEC §1.2): no cookies, no cache, no redirects,
+    /// The one network request WaneBar makes itself (SPEC §1.2): no cookies, no cache, no redirects,
     /// at most 1 MB read, nothing stored.
     static func get(_ key: String, timeout: TimeInterval) async -> (Data, Int)? {
         let configuration = URLSessionConfiguration.ephemeral

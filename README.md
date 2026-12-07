@@ -1,11 +1,11 @@
-<h1 align="center">Wane</h1>
+<h1 align="center">WaneBar</h1>
 
 <p align="center">
   How much of your AI coding subscriptions is left, one glance from the menu bar.
 </p>
 
 <p align="center">
-  <img src="docs/images/popover-dark.png" width="330" alt="Wane popover: Claude, Codex, Gemini, OpenCode limits and a Venice balance">
+  <img src="docs/images/popover-dark.png" width="330" alt="WaneBar popover: Claude, Codex, Gemini, OpenCode limits and a Venice balance">
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@ comes back after a reset.
 
 ## Nothing borrowed
 
-Wane asks the official CLIs, the same way their own `/usage` screens do. It
+WaneBar asks the official CLIs, the same way their own `/usage` screens do. It
 spends no tokens, reads no OAuth tokens and calls no private endpoints.
 
 | | Source |
@@ -37,16 +37,16 @@ spends no tokens, reads no OAuth tokens and calls no private endpoints.
 | OpenCode | `opencode api --standalone experimental.usage.limits` |
 | Venice | no CLI: one `GET` for the balance, key from your Keychain |
 
-The Venice balance is the only request Wane makes itself. No telemetry, no
+The Venice balance is the only request WaneBar makes itself. No telemetry, no
 update checks. Details and hard rules: [docs/SPEC.md](docs/SPEC.md).
 
 ## Install
 
 ```sh
-Scripts/bundle.sh --install   # builds Wane.app into /Applications
+Scripts/bundle.sh --install   # builds WaneBar.app into /Applications
 ```
 
-Wane tracks whichever of `claude`, `codex`, `agy` and `opencode` are
+WaneBar tracks whichever of `claude`, `codex`, `agy` and `opencode` are
 installed and signed in; the rest show "not found". Antigravity's CLI:
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`.
 

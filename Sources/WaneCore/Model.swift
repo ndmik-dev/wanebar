@@ -13,7 +13,7 @@ public enum Provider: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// The CLI Wane asks, as used in messages ("<CLI> not found.").
+    /// The CLI WaneBar asks, as used in messages ("<CLI> not found.").
     public var cliName: String {
         switch self {
         case .claude: "the Claude CLI"
@@ -141,7 +141,7 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
             return "Signed out of \(provider.cliName). Sign in again from \(provider.cliName)."
         case .timedOut: return "\(cli) did not answer in time."
         case .exited: return "\(cli) returned an error."
-        case .malformed: return "\(cli) returned something Wane cannot read."
+        case .malformed: return "\(cli) returned something WaneBar cannot read."
         case .noWindows: return "\(cli) reported no limits."
         case .slashCommandsDisabled:
             return "Slash commands are off in Antigravity settings, so /usage would reach the model. Not asking."

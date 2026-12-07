@@ -1,6 +1,6 @@
-# Wane — spec
+# WaneBar — spec
 
-What Wane reads, how it turns that into what it shows, and the rules it may
+What WaneBar reads, how it turns that into what it shows, and the rules it may
 not break. The approved screens are [mockups/wane.html](../mockups/wane.html),
 menu bar variant **A · Gauges**. Take layout and logic from it; its numbers
 are sample data. Since 2026-12-06 the popover rows are one line each
@@ -9,28 +9,28 @@ spec wins.
 
 ## 1. Hard rules
 
-1. Wane reads limits only through the official CLIs in §3, using the same
+1. WaneBar reads limits only through the official CLIs in §3, using the same
    requests they use for their own `/usage` screens. It never reads OAuth
    tokens or credential files, never calls a provider endpoint itself and
    never starts a model turn: no prompt is ever sent to any CLI.
    The one exception is Venice (§3.6), which has no CLI: owner's decision
    of 2026-12-06.
-2. Wane makes no network requests of its own, except the single Venice
+2. WaneBar makes no network requests of its own, except the single Venice
    balance request of §3.6. No telemetry, no update check.
 3. Every subprocess runs in its own process group with a timeout, a minimal
    environment (§3.1) and an empty temporary working directory. Its stdin is
-   closed or owned by Wane. Stdout and stderr are drained concurrently and
+   closed or owned by WaneBar. Stdout and stderr are drained concurrently and
    capped. The whole group is terminated (SIGTERM, then SIGKILL after 2 s) and
-   reaped when Wane has its answer, on timeout, and on quit. At most one
+   reaped when WaneBar has its answer, on timeout, and on quit. At most one
    request per provider is in flight across processes: the app and the
    `wane` CLI take the same `flock` in
-   `~/Library/Application Support/Wane/locks/` before starting a CLI, and
+   `~/Library/Application Support/WaneBar/locks/` before starting a CLI, and
    wait for it within their timeout. Once quitting starts, no new child is
    launched, and launches already under way are stopped too.
 3a. A model turn must never happen by accident. Antigravity gets three guards
    (§3.4): a settings pre-check, a forced setting, and a post-check that
    pauses Gemini if the CLI ever reports a turn or tokens.
-4. Wane writes only inside `~/Library/Application Support/Wane/`, its own
+4. WaneBar writes only inside `~/Library/Application Support/WaneBar/`, its own
    `UserDefaults`, and the empty per-call working directories of §3.1 under
    `$TMPDIR`, each removed when its call ends. (The debug render of
    `WANE_SAMPLE=1 WANE_RENDER=<dir>` writes only under `/tmp` or `$TMPDIR`
@@ -88,7 +88,7 @@ Claude Code 2.1.332, Codex CLI 0.172.0, Antigravity CLI 1.5.17 (re-checked
 
 ### 3.1 Binary lookup
 
-A GUI app does not get the shell's `PATH`, and Wane does not start a login
+A GUI app does not get the shell's `PATH`, and WaneBar does not start a login
 shell to find one. For `claude`, `codex`, `agy` (Antigravity) and `opencode`,
 the first executable file of: `~/.local/bin/<name>`,
 `/opt/homebrew/bin/<name>`, `/usr/local/bin/<name>`. None → `notInstalled`.
@@ -97,7 +97,7 @@ Antigravity is the standalone CLI (`curl -fsSL
 https://antigravity.google/cli/install.sh | bash`, installs `~/.local/bin/agy`),
 signed in on its own. The copy bundled with T3 Code is never used: Google
 warned that third-party use of its quota API can get an account flagged,
-and Wane asks only the CLI the owner installed.
+and WaneBar asks only the CLI the owner installed.
 
 Environment for every child, nothing inherited: `HOME`, `USER`, `LOGNAME`,
 `LANG=en_US.UTF-8`, `TMPDIR`, `PATH=<binary's directory>:/usr/bin:/bin:/usr/sbin:/sbin`,
@@ -199,7 +199,7 @@ file setting. So:
    `guardTripped`.
 
 No `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`: with it the CLI stopped signing in
-(2026-12-02) while the keychain token kept working, so Wane leaves the
+(2026-12-02) while the keychain token kept working, so WaneBar leaves the
 token store to the CLI's default.
 
 A tripped guard pauses that provider (Claude's cost check too): it is not
@@ -259,7 +259,7 @@ and `budgets` are ignored.
 
 ### 3.6 Venice — balance over HTTPS
 
-Venice has no CLI. With the owner's approval (2026-12-06) Wane makes one
+Venice has no CLI. With the owner's approval (2026-12-06) WaneBar makes one
 request of its own per refresh:
 
 1. Key: `/usr/bin/security find-generic-password -s <service> -a venice -w`
@@ -286,7 +286,7 @@ Everything else in the answer (rate limits, tier, epoch) is ignored.
 - A failure keeps `lastGood` and sets `error`. Retry that provider after 1,
   2, then 5 min, then at the normal interval.
 - `lastGood` of each provider and the notification ledger (§7) persist in
-  `~/Library/Application Support/Wane/state.json`, so the bar is never blank
+  `~/Library/Application Support/WaneBar/state.json`, so the bar is never blank
   after a relaunch. A corrupt file is ignored and replaced. The app and the
   CLI change it only under an exclusive lock on `state.lock` next to it
   (read, merge, write), so neither loses the other's pauses or ledger keys.
@@ -352,7 +352,7 @@ amber for low, red for critical, on the fill and the value.
   and the bars already show which provider is low. Exact values are in the
   popover; the accessibility label speaks them.
 - No colour, ever. The image is regenerated only when a value changes.
-- Accessibility label: "Wane: Claude 94%, Codex 58%, Gemini 18%, OpenCode
+- Accessibility label: "WaneBar: Claude 94%, Codex 58%, Gemini 18%, OpenCode
   82% left, Venice $25.00".
 
 ### 6.2 Popover
@@ -364,8 +364,8 @@ colour is opaque and set per scheme (background #1E1E1E / #FFFFFF, card
 semi-transparent or vibrant fills let the desktop show through, washing
 the popover out over a light desktop and muddying it over a dark one. As in the mockup:
 
-- Header: "Wane", right side "Updated 2m ago".
-- Header: "Wane" 12 pt medium secondary, "Updated 2m ago" 11 pt tertiary.
+- Header: "WaneBar", right side "Updated 2m ago".
+- Header: "WaneBar" 12 pt medium secondary, "Updated 2m ago" 11 pt tertiary.
 - One card per enabled provider (radius 9 continuous, fill primary at 5%
   dark / 3.5% light, 0.5 pt border at 9% / 6%, 11 × 8 pt padding, 6 pt
   apart, 10 pt from the popover edge; no dividers): colour dot (7 pt,
@@ -395,14 +395,14 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
     CLI. Sign in again by running agy.")
   - `timedOut`: "<CLI> did not answer in time."
   - `exited` / `malformed`: "<CLI> returned an error." / "<CLI> returned
-    something Wane cannot read."
+    something WaneBar cannot read."
   - `noWindows`: "<CLI> reported no limits."
   - `slashCommandsDisabled`: "Slash commands are off in Antigravity
     settings, so /usage would reach the model. Not asking."
   - `guardTripped`: "Paused: <CLI> reported model usage for a quota check.
     Turn it back on in Settings."
 - Footer: refresh button (spins while a refresh runs) and a gear menu:
-  Launch at login ✓, Settings… (⌘,), Quit Wane (⌘Q).
+  Launch at login ✓, Settings… (⌘,), Quit WaneBar (⌘Q).
 - Hover on a ticked bar shows "Even spend would leave 43% now."; on the
   reset column, "Resets Sun 8:00 am".
 
@@ -442,9 +442,16 @@ reading the fresh one is only a baseline: nothing fires.
 SwiftPM only, no Xcode project. Targets: `WaneCore` (library: model,
 parsers, process runner, providers, pace, scheduler, ledger), `WaneApp`
 (SwiftUI app), `wane` (CLI). `Scripts/bundle.sh` assembles
-`build/Wane.app` (Info.plist with `LSUIElement`, bundle id
+`build/WaneBar.app` (Info.plist with `LSUIElement`, bundle id
 `dev.ndmik.wane`), signs it ad hoc, and with `--install` copies it to
 `/Applications` and restarts it.
+
+The app was called Wane until 2026-12-07. The bundle id, the Keychain service
+`wane` and the CLI name keep the old name, so settings, the notification
+permission and the stored Venice key carry over. The old
+`~/Library/Application Support/Wane/` folder is moved to `WaneBar/` the first
+time either the app or the CLI opens the state, unless `WaneBar/` exists.
+`--install` removes the old `/Applications/Wane.app`.
 
 The `wane` CLI: `wane` prints one line per window
 (`Codex  Week  58%  resets Fri 10:20 pm`; Venice: `Venice  USD  $25.00  balance`);

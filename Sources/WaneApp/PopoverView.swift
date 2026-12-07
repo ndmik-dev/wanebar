@@ -96,7 +96,7 @@ struct PopoverView: View {
 
     private var header: some View {
         HStack {
-            Text("Wane").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary(scheme))
+            Text("WaneBar").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary(scheme))
             Spacer()
             if let updated = model.updatedAt {
                 Text(TextStyle.updated(updated, now: model.now))
@@ -124,7 +124,7 @@ struct PopoverView: View {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
                 SettingsLink { Text("Settings…") }.keyboardShortcut(",")
                 Divider()
-                Button("Quit Wane") { NSApp.terminate(nil) }.keyboardShortcut("q")
+                Button("Quit WaneBar") { NSApp.terminate(nil) }.keyboardShortcut("q")
             } label: {
                 Image(systemName: "gearshape").frame(width: 26, height: 24)
             }

@@ -3,13 +3,14 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>Wane</string>
+	<string>WaneBar</string>
 	<key>CFBundleDisplayName</key>
-	<string>Wane</string>
+	<string>WaneBar</string>
+	<!-- Kept from the old name Wane: settings, notification permission and Keychain access stay. -->
 	<key>CFBundleIdentifier</key>
 	<string>dev.ndmik.wane</string>
 	<key>CFBundleExecutable</key>
-	<string>Wane</string>
+	<string>WaneBar</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

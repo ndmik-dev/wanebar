@@ -37,6 +37,6 @@ public struct MenuBarModel: Equatable, Sendable {
             known = true
             spoken.append("Venice \(TextStyle.money(balance.usd))")
         }
-        accessibilityLabel = known ? "Wane: " + spoken.joined(separator: ", ") : "Wane: no limits known yet"
+        accessibilityLabel = known ? "WaneBar: " + spoken.joined(separator: ", ") : "WaneBar: no limits known yet"
     }
 }

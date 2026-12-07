@@ -118,7 +118,7 @@ final class AppModel {
         let status = SMAppService.mainApp.status
         launchAtLogin = status == .enabled
         if status == .requiresApproval {
-            launchAtLoginError = "Approve Wane in System Settings → General → Login Items."
+            launchAtLoginError = "Approve WaneBar in System Settings → General → Login Items."
         } else if launchAtLoginError?.hasPrefix("Approve") == true {
             launchAtLoginError = nil
         }

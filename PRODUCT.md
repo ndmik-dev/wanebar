@@ -1,4 +1,4 @@
-# Wane
+# WaneBar
 
 A macOS menu bar app for one person. It shows how much is left of four AI
 coding subscriptions (Claude Code, Codex, Gemini through Antigravity,
@@ -12,7 +12,7 @@ OpenCode Go), when each window resets, and the Venice API balance.
   Google warned that third-party calls to its internal quota API can get an
   account flagged.
 - Existing trackers (CodexBar and others) read OAuth tokens and call private
-  web endpoints. Wane asks only the official CLIs, the same way they answer
+  web endpoints. WaneBar asks only the official CLIs, the same way they answer
   their own `/usage` commands, and spends no tokens.
 
 ## What it answers, in order

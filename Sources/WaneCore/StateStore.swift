@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// What survives a relaunch, in `~/Library/Application Support/Wane/state.json` (SPEC §4).
+/// What survives a relaunch, in `~/Library/Application Support/WaneBar/state.json` (SPEC §4).
 public struct PersistedState: Codable, Sendable, Equatable {
     /// Providers stopped by a tripped guard; they stay stopped until the owner resumes them.
     public var paused: Set<Provider> = []
@@ -31,7 +31,9 @@ public struct StateStore: Sendable {
     }
 
     public static var standard: StateStore {
-        StateStore(url: Paths.standard.stateFile)
+        let paths = Paths.standard
+        paths.adoptOldSupportFolder()
+        return StateStore(url: paths.stateFile)
     }
 
     /// A missing or unreadable file is an empty state; it is replaced on the next save.

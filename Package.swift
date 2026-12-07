@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "Wane",
+    name: "WaneBar",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "WaneCore", targets: ["WaneCore"]),
