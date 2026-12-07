@@ -50,7 +50,7 @@ enum SampleData {
                 window(.session, 0.92, elapsed: 1 - 146.0 / 300), window(.weekly, 0.58, elapsed: 0.37),
             ], fetchedAt: now.addingTimeInterval(-120))),
             .gemini: ProviderState(lastGood: Reading(provider: .gemini, plan: "Antigravity", windows: [
-                window(.session, 0.96, elapsed: 1 - 186.0 / 300), window(.weekly, geminiWeek, elapsed: 0.57),
+                window(.session, 1.0, elapsed: 1 - 186.0 / 300), window(.weekly, geminiWeek, elapsed: 0.57),
             ], fetchedAt: now.addingTimeInterval(-120))),
             .opencode: ProviderState(lastGood: Reading(provider: .opencode, plan: "Go", windows: [
                 window(.session, 0.81, elapsed: 1 - 250.0 / 300), window(.weekly, 0.79, elapsed: 0.86),

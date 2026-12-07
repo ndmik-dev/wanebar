@@ -79,7 +79,10 @@ struct PopoverView: View {
             footer
         }
         .frame(width: 330)
-        // Opaque on purpose: over a light desktop the translucent dark material washes out to grey.
+        .background(GeometryReader { WindowFit(height: $0.size.height).frame(width: 0, height: 0) })
+        // Opaque on purpose, to the window's edges: over a light desktop the translucent dark
+        // material washes out to grey.
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Palette.background(scheme))
         .onAppear {
             model.refresh(.popoverOpened)
@@ -131,6 +134,25 @@ struct PopoverView: View {
         }
         .foregroundStyle(Palette.secondary(scheme))
         .padding(.horizontal, 10).padding(.vertical, 6)
+    }
+}
+
+/// MenuBarExtra grows its window with the content but does not shrink it again; it centres
+/// shorter content in the old height and leaves translucent bands above and below.
+struct WindowFit: NSViewRepresentable {
+    let height: CGFloat
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let height = height
+        DispatchQueue.main.async { [weak view] in
+            guard let window = view?.window, height > 0 else { return }
+            let content = window.contentRect(forFrameRect: window.frame)
+            guard abs(content.height - height) > 0.5 else { return }
+            let target = NSRect(x: content.minX, y: content.maxY - height, width: content.width, height: height)
+            window.setFrame(window.frameRect(forContentRect: target), display: true)
+        }
     }
 }
 
@@ -249,7 +271,7 @@ struct Pill: View {
 enum RowGrid {
     static let label: CGFloat = 38
     static let reset: CGFloat = 104
-    static let value: CGFloat = 34
+    static let value: CGFloat = 40
     static let gap: CGFloat = 6
     static let height: CGFloat = 20
 }
