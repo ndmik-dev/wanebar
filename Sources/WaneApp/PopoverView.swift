@@ -246,10 +246,17 @@ struct RefreshIcon: View {
     let spinning: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: !spinning)) { context in
-            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+        if #available(macOS 15, *) {
+            // The symbol's own rotation axis: rotationEffect turns the image around its bounding
+            // box, which the arrowhead pushes off the circle's centre, so the arrow wobbles.
             Image(systemName: "arrow.clockwise")
-                .rotationEffect(.degrees(spinning ? turn * 360 : 0))
+                .symbolEffect(.rotate.clockwise, options: .repeat(.continuous), isActive: spinning)
+        } else {
+            TimelineView(.animation(minimumInterval: nil, paused: !spinning)) { context in
+                let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+                Image(systemName: "arrow.clockwise")
+                    .rotationEffect(.degrees(spinning ? turn * 360 : 0))
+            }
         }
     }
 }
@@ -294,7 +301,7 @@ struct WindowRow: View {
                 .font(.system(size: 11.5)).foregroundStyle(Palette.secondary(scheme))
                 .frame(width: RowGrid.label, alignment: .leading)
             bar
-            Text(TextStyle().resetTime(at: window.resetsAt, now: now) ?? "—")
+            Text(TextStyle().resetTime(at: window.resetsAt, now: now, duration: window.duration) ?? "—")
                 .font(.system(size: 10.5)).monospacedDigit()
                 .foregroundStyle(contrast == .increased ? Palette.text(scheme) : Palette.secondary(scheme))
                 .lineLimit(1)

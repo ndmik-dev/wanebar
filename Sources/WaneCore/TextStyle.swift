@@ -38,7 +38,8 @@ public struct TextStyle: Sendable {
     static func duration(_ seconds: TimeInterval) -> String {
         let minutes = max(1, Int((seconds / 60).rounded(.up)))
         let hours = minutes / 60, rest = minutes % 60
-        return hours > 0 ? "\(hours)h \(String(format: "%02d", rest))m" : "\(rest)m"
+        if hours == 0 { return "\(rest)m" }
+        return rest == 0 ? "\(hours)h" : "\(hours)h \(String(format: "%02d", rest))m"
     }
 
     /// Whole cents, rounded down: a balance is never shown higher than it is.
@@ -63,11 +64,13 @@ public struct TextStyle: Sendable {
     }
 
     /// The reset alone, for the row's reset column: "in 1h 48m" when close, else the clock time.
-    public func resetTime(at date: Date?, now: Date) -> String? {
+    /// `duration` caps the countdown: a reset is never more than one window away, even when the
+    /// clock last ticked a few seconds before the fetch.
+    public func resetTime(at date: Date?, now: Date, duration: TimeInterval? = nil) -> String? {
         guard let date else { return nil }
         let seconds = date.timeIntervalSince(now)
         if seconds <= 0 { return "Resetting…" }
-        if seconds < Self.countdown { return "in \(Self.duration(seconds))" }
+        if seconds < Self.countdown { return "in \(Self.duration(min(seconds, duration ?? seconds)))" }
         return clockTime(date, now: now)
     }
 

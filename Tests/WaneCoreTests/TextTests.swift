@@ -68,8 +68,18 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(style.resetTime(at: now.addingTimeInterval(186 * 60), now: now) == "in 3h 06m")
         #expect(style.resetTime(at: now.addingTimeInterval(12 * 60 + 5), now: now) == "in 13m")
         #expect(style.resetTime(at: now.addingTimeInterval(20), now: now) == "in 1m")
-        #expect(style.resetTime(at: now.addingTimeInterval(6 * 3600 - 30), now: now) == "in 6h 00m")
+        #expect(style.resetTime(at: now.addingTimeInterval(6 * 3600 - 30), now: now) == "in 6h")
         #expect(style.resetTime(at: now.addingTimeInterval(6 * 3600), now: now) == "Today 6:00 pm")
+        #expect(style.resetTime(at: now.addingTimeInterval(4 * 3600), now: now) == "in 4h")
+    }
+
+    /// An unused window resets one full window after the fetch, a few seconds after the clock
+    /// last ticked; the countdown never shows more than the window holds.
+    @Test func countdownNeverExceedsTheWindow() {
+        let reset = now.addingTimeInterval(5 * 3600 + 40)
+        #expect(style.resetTime(at: reset, now: now, duration: 5 * 3600) == "in 5h")
+        #expect(style.resetTime(at: reset, now: now) == "in 5h 01m")
+        #expect(style.resetTime(at: now.addingTimeInterval(186 * 60), now: now, duration: 5 * 3600) == "in 3h 06m")
     }
 
     /// Today and tomorrow by the calendar day in the shown time zone, not by 24-hour distance.
