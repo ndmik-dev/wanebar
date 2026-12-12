@@ -285,7 +285,8 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
     @Test func failures() throws {
         #expect(AntigravityParser.usage(Data(), exitCode: 1, stderr: "Error: authentication required. Run 'antigravity' to log in", now: now) == .failure(.signedOut))
         #expect(AntigravityParser.usage(Data(), exitCode: 2, stderr: "panic", now: now) == .failure(.exited))
-        #expect(AntigravityParser.usage(Data("oops".utf8), exitCode: 0, stderr: "", now: now) == .failure(.malformed))
+        // A clean exit with text instead of JSON could be a model reply: unconfirmed, which pauses.
+        #expect(AntigravityParser.usage(Data("oops".utf8), exitCode: 0, stderr: "", now: now) == .failure(.unconfirmed))
         let failed = setting(try fixtureObject("agy-usage.json"), ["status"], "ERROR")
         #expect(AntigravityParser.usage(try encode(failed), exitCode: 0, stderr: "", now: now) == .failure(.exited))
     }

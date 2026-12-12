@@ -62,7 +62,8 @@ public final class UsageStore {
             let state = states[provider] ?? ProviderState()
             switch reason {
             case .launch, .wake, .manual: return true
-            case .tick: return time >= state.nextAttempt
+            // A clock set back past the last attempt would leave nextAttempt hours ahead.
+            case .tick: return time >= state.nextAttempt || state.lastAttempt.map { time < $0 } == true
             case .popoverOpened:
                 // Opening the popover never jumps a scheduled retry after a failure.
                 let old = state.lastAttempt.map { time.timeIntervalSince($0) > 60 } ?? true
@@ -124,7 +125,7 @@ public final class UsageStore {
         for provider in recorded.subtracting(paused) {
             states[provider, default: ProviderState()].error = .guardTripped
         }
-        for provider in paused.subtracting(recorded) where states[provider]?.error == .guardTripped {
+        for provider in paused.subtracting(recorded) where states[provider]?.error?.pausesProvider == true {
             states[provider]?.error = nil
             states[provider]?.failures = 0
             states[provider]?.nextAttempt = .distantPast
@@ -173,7 +174,9 @@ public final class UsageStore {
     /// observed clock so the bars dim on time even when nothing else changes.
     public func isStale(_ provider: Provider, at time: Date? = nil) -> Bool {
         guard let fetched = states[provider]?.lastGood?.fetchedAt else { return false }
-        return (time ?? now()).timeIntervalSince(fetched) > max(2 * interval, 15 * 60)
+        let age = (time ?? now()).timeIntervalSince(fetched)
+        // A reading from the future means the clock was set back: its age is unknown.
+        return age > max(2 * interval, 15 * 60) || age < -60
     }
 
     /// Merges into the file under its lock: ledger keys from either side are kept and this

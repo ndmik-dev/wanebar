@@ -10,13 +10,23 @@ public struct Paths: Sendable {
         self.binaryDirectories = binaryDirectories
     }
 
-    public static var standard: Paths {
-        let home = FileManager.default.homeDirectoryForCurrentUser
+    public static var standard: Paths { standard(home: FileManager.default.homeDirectoryForCurrentUser) }
+
+    /// The usual places first, then where the common installers put a CLI: OpenCode's script,
+    /// bun, Volta, an npm prefix in the home folder, and nvm's Node versions, newest first.
+    public static func standard(home: URL) -> Paths {
+        let nvm = home.appendingPathComponent(".nvm/versions/node")
+        let versions = ((try? FileManager.default.contentsOfDirectory(atPath: nvm.path)) ?? [])
+            .sorted { $0.compare($1, options: .numeric) == .orderedDescending }
         return Paths(home: home, binaryDirectories: [
             home.appendingPathComponent(".local/bin"),
             URL(fileURLWithPath: "/opt/homebrew/bin"),
             URL(fileURLWithPath: "/usr/local/bin"),
-        ])
+            home.appendingPathComponent(".opencode/bin"),
+            home.appendingPathComponent(".bun/bin"),
+            home.appendingPathComponent(".volta/bin"),
+            home.appendingPathComponent(".npm-global/bin"),
+        ] + versions.map { nvm.appendingPathComponent("\($0)/bin") })
     }
 
     var antigravityUserSettings: URL { home.appendingPathComponent(".gemini/antigravity-cli/settings.json") }
@@ -65,7 +75,8 @@ private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, 
                        _ body: (ChildProcess) async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
     await withLock(provider, paths: paths, until: deadline) {
         let child: ChildProcess
-        do { child = try ChildProcess.launch(spec) } catch { return .failure(.notInstalled) }
+        // The binary was found, so a failed start is an error of the CLI, not a missing one.
+        do { child = try ChildProcess.launch(spec) } catch { return .failure(.exited) }
         let result = await body(child)
         await child.terminate()
         return result
@@ -208,8 +219,9 @@ public struct GeminiProvider: UsageProvider {
                                environment: paths.environment(for: binary), interactive: false)
         let deadline = Date().addingTimeInterval(timeout)
         return await withChild(provider, spec, paths: paths, until: deadline) { child in
-            guard let output = await child.collect(until: deadline) else { return .failure(.timedOut) }
-            if output.overflow { return .failure(.malformed) }
+            // Fail closed (SPEC §3.4): no answer in time, or too much of it, may be a model turn.
+            guard let output = await child.collect(until: deadline) else { return .failure(.unconfirmed) }
+            if output.overflow { return .failure(.unconfirmed) }
             return AntigravityParser.usage(output.stdout, exitCode: output.exitStatus, stderr: output.stderrTail, now: now())
         }
     }

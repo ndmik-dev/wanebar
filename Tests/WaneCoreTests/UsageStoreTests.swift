@@ -147,6 +147,19 @@ private func tempStore() -> StateStore {
         #expect(store.isStale(.claude))
     }
 
+    /// The clock set back by hours: the schedule must not wait for the old future time,
+    /// and a reading "from the future" is not fresh.
+    @Test func clockSetBackKeepsRefreshingAndDimsTheReading() async {
+        let clock = Clock()
+        let claude = ScriptedProvider(.claude, [reading(.claude, 0.9, at: clock.now), reading(.claude, 0.8, at: clock.now)])
+        let store = makeStore([claude], clock: clock)
+        await store.refresh(.launch)
+        clock.advance(-3 * 3600)
+        #expect(store.isStale(.claude))
+        await store.refresh(.tick)
+        #expect(claude.calls == 2)
+    }
+
     @Test func disabledProviderIsNotAsked() async {
         let clock = Clock()
         let claude = ScriptedProvider(.claude, [reading(.claude, 0.9, at: clock.now)])

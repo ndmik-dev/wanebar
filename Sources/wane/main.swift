@@ -9,7 +9,7 @@ usage: wane [--json]
 
 Asks the Claude, Codex, Antigravity and OpenCode CLIs for their limits, and Venice for
 its balance, and prints what is left.
-A provider whose CLI reported model usage for a quota check stays paused until resumed.
+A provider whose CLI may have used the model for a quota check stays paused until resumed.
 Exit status 0 when at least one provider answered.
 """
 
@@ -29,14 +29,18 @@ guard arguments.allSatisfy({ $0 == "--json" }) else {
     FileHandle.standardError.write(Data("\(usage)\n".utf8)); exit(2)
 }
 
-// Ctrl-C: the CLIs run in their own process groups and would not get the signal; kill them now.
-signal(SIGINT, SIG_IGN)
-let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
-interrupt.setEventHandler { @Sendable in
-    ChildRegistry.shared.killAll()
-    exit(130)
+// Ctrl-C, kill, a closed terminal: the CLIs run in their own process groups and would not get
+// the signal; kill them now.
+let stopSources = [SIGINT, SIGTERM, SIGHUP].map { number in
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { @Sendable in
+        ChildRegistry.shared.killAll()
+        exit(128 + number)
+    }
+    source.resume()
+    return source
 }
-interrupt.resume()
 
 let pausedBefore = store.load().paused
 let (snapshot, paused) = await Snapshot.fetch([ClaudeProvider(), CodexProvider(), GeminiProvider(), OpenCodeProvider(), VeniceProvider()], paused: pausedBefore)

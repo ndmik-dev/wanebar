@@ -106,6 +106,14 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
 }
 
 @Suite(.serialized) struct CodexProviderTests {
+    @Test func silentAppServerTimesOut() async throws {
+        let home = try FakeHome()
+        try home.install("codex", script: "sleep 30\n")
+        let started = Date()
+        #expect(await CodexProvider(paths: home.paths, timeout: 0.5).fetch() == .failure(.timedOut))
+        #expect(Date().timeIntervalSince(started) < 3)
+    }
+
     private func script(initReply: String = #"{"id":1,"result":{"userAgent":"x"}}"#, reply: String) -> String {
         """
         read init
@@ -214,9 +222,56 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.notInstalled))
     }
 
+    /// A call that never confirms zero turns pauses, like a tripped guard: it might be a model turn.
+    @Test func timeoutPauses() async throws {
+        let home = try FakeHome()
+        try home.install("agy", script: "sleep 5\n")
+        let result = await GeminiProvider(paths: home.paths, timeout: 0.5).fetch()
+        #expect(result == .failure(.unconfirmed))
+        #expect(FetchError.unconfirmed.pausesProvider)
+        #expect(FetchError.unconfirmed.message(for: .gemini) == FetchError.guardTripped.message(for: .gemini))
+    }
+
+    @Test func textReplyPauses() async throws {
+        let home = try FakeHome()
+        try home.install("agy", script: "echo 'Here is your usage summary.'\n")
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.unconfirmed))
+    }
+
+    @Test func overflowPauses() async throws {
+        let home = try FakeHome()
+        try home.install("agy", script: "head -c 5000000 /dev/zero | tr '\\0' a\n")
+        #expect(await GeminiProvider(paths: home.paths, timeout: 10).fetch() == .failure(.unconfirmed))
+    }
+
+    @Test func crashWithoutOutputIsAnOrdinaryError() async throws {
+        let home = try FakeHome()
+        try home.install("agy", script: "echo 'dyld: library not loaded' >&2\nexit 1\n")
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.exited))
+    }
+
     @Test func signedOut() async throws {
         let home = try FakeHome()
         try home.install("agy", script: "echo \"Error: authentication required. Run 'agy' to log in\" >&2\nexit 1\n")
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.signedOut))
+    }
+}
+
+@Suite struct BinaryLookupTests {
+    @Test func usualInstallersAreFound() throws {
+        let home = try FakeHome()
+        for version in ["v9.11.2", "v22.3.0", "v20.1.0"] {
+            try FileManager.default.createDirectory(at: home.root.appendingPathComponent(".nvm/versions/node/\(version)/bin"),
+                                                    withIntermediateDirectories: true)
+        }
+        let dirs = Paths.standard(home: home.root).binaryDirectories.map(\.path)
+        let root = home.root.path
+        #expect(Array(dirs.prefix(3)) == ["\(root)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"])
+        for dir in [".opencode/bin", ".bun/bin", ".volta/bin", ".npm-global/bin"] {
+            #expect(dirs.contains("\(root)/\(dir)"))
+        }
+        // The newest Node first, compared as numbers.
+        let nvm = dirs.filter { $0.contains("/.nvm/") }
+        #expect(nvm == ["v22.3.0", "v20.1.0", "v9.11.2"].map { "\(root)/.nvm/versions/node/\($0)/bin" })
     }
 }

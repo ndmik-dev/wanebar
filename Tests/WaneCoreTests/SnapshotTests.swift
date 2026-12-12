@@ -93,6 +93,16 @@ final class CountingProvider: UsageProvider, @unchecked Sendable {
         #expect(stillPaused == [.gemini])
     }
 
+    @Test func unreadableFieldDoesNotLiftAPause() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
+        let json = #"{"paused":["gemini","later"],"lastGood":42,"ledger":{"fired":{"k":"2026-11-30T12:00:00Z"}}}"#
+        try Data(json.utf8).write(to: url)
+        let state = StateStore(url: url).load()
+        #expect(state.paused == [.gemini])
+        #expect(state.lastGood.isEmpty)
+        #expect(state.ledger.fired.keys.sorted() == ["k"])
+    }
+
     @Test func corruptStateIsEmpty() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
         try Data("{ nope".utf8).write(to: url)

@@ -128,6 +128,8 @@ public struct Reading: Codable, Sendable, Equatable {
 public enum FetchError: String, Codable, Error, Sendable, Equatable {
     case notInstalled, signedOut, timedOut, exited, malformed, noWindows
     case slashCommandsDisabled, guardTripped
+    /// Antigravity ended without the answer that proves no model turn ran (timeout, text, overflow).
+    case unconfirmed
 
     /// Fixed message per code (SPEC §6.2); raw CLI output never reaches the UI.
     public func message(for provider: Provider) -> String {
@@ -145,13 +147,14 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
         case .noWindows: return "\(cli) reported no limits."
         case .slashCommandsDisabled:
             return "Slash commands are off in Antigravity settings, so /usage would reach the model. Not asking."
-        case .guardTripped:
-            return "Paused: \(provider.cliName) reported model usage for a quota check. Turn it back on in Settings."
+        // One text for both: after a relaunch a pause is only "paused", whatever caused it.
+        case .guardTripped, .unconfirmed:
+            return "Paused: \(provider.cliName) may have used the model for a quota check. Turn it back on in Settings."
         }
     }
 
     /// Errors that stop further calls until the owner acts.
-    public var pausesProvider: Bool { self == .guardTripped }
+    public var pausesProvider: Bool { self == .guardTripped || self == .unconfirmed }
 }
 
 public enum Level: Sendable, Equatable {

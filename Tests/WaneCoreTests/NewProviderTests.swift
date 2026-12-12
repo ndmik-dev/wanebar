@@ -107,6 +107,23 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(home.recorded(binary, "args") == ["api", "--standalone", "experimental.usage.limits"])
     }
 
+    @Test func silentOpenCodeTimesOut() async throws {
+        let home = try FakeHome()
+        try home.install("opencode", script: "sleep 30\n")
+        let started = Date()
+        #expect(await OpenCodeProvider(paths: home.paths, timeout: 0.5).fetch() == .failure(.timedOut))
+        #expect(Date().timeIntervalSince(started) < 3)
+    }
+
+    /// Found but cannot start (a broken interpreter line, a wrong architecture): an error, not "not found".
+    @Test func binaryThatCannotStartIsAnError() async throws {
+        let home = try FakeHome()
+        let url = home.bin.appendingPathComponent("opencode")
+        try "#!/nonexistent/interpreter\n".write(to: url, atomically: true, encoding: .utf8)
+        chmod(url.path, 0o755)
+        #expect(await OpenCodeProvider(paths: home.paths, timeout: 5).fetch() == .failure(.exited))
+    }
+
     @Test func openCodeMissing() async throws {
         let home = try FakeHome()
         #expect(await OpenCodeProvider(paths: home.paths, timeout: 5).fetch() == .failure(.notInstalled))

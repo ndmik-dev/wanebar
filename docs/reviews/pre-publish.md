@@ -1,0 +1,14 @@
+# Pre-publish review (2026-12-12)
+
+A whole-repo review before the repository goes public.
+
+1. Three tests failed after 2026-12-07: they wrote fixed-date ledger keys and called `StateStore.update` without `now`, so the real clock pruned them. Fixed (tests pass `now`; the app already passed its clock).
+2. One unreadable field in `state.json` (an unknown provider, another build's reading) emptied the whole state and lifted guard pauses. Fixed: each field decodes on its own, unknown providers in `paused` are skipped.
+3. SIGTERM (`pkill` in `bundle.sh --install`) killed the app without stopping running CLIs; the CLI handled only SIGINT. Fixed: the app quits through `applicationShouldTerminate` on SIGTERM (via the run loop, since a main-queue block would deadlock the reply task); the CLI also kills children on SIGTERM and SIGHUP; `bundle.sh` waits for the old app to exit before `open`.
+4. The Gemini post-check runs only on clean JSON; a timeout or non-JSON output does not pause. Fixed on the owner's decision: a timeout, overflow or clean exit without JSON is `unconfirmed` and pauses (SPEC §3.4 step 4); one shared "may have used the model" message, since a pause read back after a relaunch has no cause; resume now clears any pausing error, not just `guardTripped`.
+5. Clock going back stops scheduled refreshes and makes old readings look fresh. Fixed: a tick is due when the clock is before the last attempt, and a reading more than a minute in the future is stale. A forward jump can still give one false timeout (deadlines use the wall clock); not fixed.
+6. CLIs installed outside `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` (nvm, bun, `~/.opencode/bin`) show "not found". Fixed: also `~/.opencode/bin` (checked in OpenCode's install script), `~/.bun/bin`, `~/.volta/bin`, `~/.npm-global/bin`, nvm versions newest first. Still no login shell (SPEC §3.1).
+7. Any launch failure shows "not found"; a hung lock wait shows "did not answer in time". Launch failure of a found binary is now `exited` ("returned an error"). The lock wait keeps `timedOut`: another process's call to that CLI did not answer in time, which is true.
+8. Venice Keychain fallback service `agent-sync` is specific to the owner's setup. Kept: it only reads an item the user owns, and for the owner it follows the key a password manager syncs there, which a copy under `wane` would not.
+9. Spec drift: percent column 34 vs 40, glyph alpha 28% vs 24%, a duplicated Header bullet, "regenerated only when a value changes". Fixed in SPEC.
+10. Missing tests: provider-level timeout for OpenCode and Codex (added), Gemini (added with #4); Venice 1 MB cap (needs a stubbed URLSession, left); the app target and `main.swift`. The app and CLI entry points stay without tests: they are thin glue over tested `WaneCore`, and testing them would need a UI harness or a HOME-redirected process; SIGTERM quit was checked live instead.

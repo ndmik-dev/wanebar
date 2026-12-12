@@ -15,11 +15,13 @@ public struct PersistedState: Codable, Sendable, Equatable {
         self.ledger = ledger
     }
 
+    /// Each field on its own, so an unreadable reading (another build, a new provider) never lifts a pause.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        paused = try container.decodeIfPresent(Set<Provider>.self, forKey: .paused) ?? []
-        lastGood = try container.decodeIfPresent([Provider: Reading].self, forKey: .lastGood) ?? [:]
-        ledger = try container.decodeIfPresent(NotificationLedger.self, forKey: .ledger) ?? NotificationLedger()
+        let names = (try? container.decodeIfPresent([String].self, forKey: .paused)) ?? []
+        paused = Set(names.compactMap(Provider.init(rawValue:)))
+        lastGood = (try? container.decodeIfPresent([Provider: Reading].self, forKey: .lastGood)) ?? [:]
+        ledger = (try? container.decodeIfPresent(NotificationLedger.self, forKey: .ledger)) ?? NotificationLedger()
     }
 }
 

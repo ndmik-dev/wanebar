@@ -35,7 +35,7 @@ and never read the owner's `~/.t3`, `~/.claude` or `~/.codex`.
 
 ## Commits
 
-- Commit to `main` after each task. Push to the private GitHub repo after
+- Commit to `main` after each task. Push to the GitHub repo after
   each review gate.
 - Message: short, lowercase first word, no trailers, no tool mentions.
 

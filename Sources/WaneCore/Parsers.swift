@@ -146,7 +146,7 @@ public enum AntigravityParser {
                 let text = stderr + String(decoding: stdout.suffix(4096), as: UTF8.self)
                 return .failure(mentionsAuth(text) || text.lowercased().contains("authentication required") ? .signedOut : .exited)
             }
-            return .failure(.malformed)
+            return .failure(.unconfirmed)
         }
         // Post-check (SPEC §3.4), before anything else: the CLI confirms zero turns and zero
         // tokens. Missing or non-numeric counters do not confirm it. An error answer that

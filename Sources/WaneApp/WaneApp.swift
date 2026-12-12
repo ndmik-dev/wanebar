@@ -28,8 +28,18 @@ struct WaneApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static let model = AppModel(sample: ProcessInfo.processInfo.environment["WANE_SAMPLE"] == "1")
 
+    private var termination: DispatchSourceSignal?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         RenderSamples.runIfAsked(Self.model)
+        // `kill` and `pkill` (bundle.sh --install) quit like the menu does, so running CLIs are stopped too.
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        // Through the run loop, not this main-queue block: inside it the reply task of
+        // applicationShouldTerminate could never start, and the app would hang.
+        source.setEventHandler { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
+        source.resume()
+        termination = source
         Self.model.start()
     }
 

@@ -50,6 +50,21 @@ import Testing
         #expect(store.states[.gemini]?.error == nil)
     }
 
+    @Test func resumeClearsAnUnconfirmedPause() async throws {
+        let clock = Clock()
+        let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-unc-\(UUID().uuidString)/state.json"))
+        let ok: Result<Reading, FetchError> = .success(Reading(provider: .gemini, plan: nil, windows: [
+            Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: clock.now))
+        let gemini = ScriptedProvider(.gemini, [.failure(.unconfirmed), ok])
+        let store = UsageStore(providers: [gemini], stateStore: state, interval: 300, now: { clock.now })
+        await store.refresh(.launch)
+        #expect(store.paused == [.gemini])
+        store.resume(.gemini)
+        #expect(store.states[.gemini]?.error == nil)
+        await store.refresh(.manual)
+        #expect(gemini.calls == 2)
+    }
+
     @Test func staleUsesTheGivenClock() async {
         let clock = Clock()
         let claude = ScriptedProvider(.claude, [.success(Reading(provider: .claude, plan: nil, windows: [

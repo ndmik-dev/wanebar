@@ -29,7 +29,8 @@ spec wins.
    launched, and launches already under way are stopped too.
 3a. A model turn must never happen by accident. Antigravity gets three guards
    (§3.4): a settings pre-check, a forced setting, and a post-check that
-   pauses Gemini if the CLI ever reports a turn or tokens.
+   pauses Gemini if the CLI ever reports a turn or tokens, or ends without
+   the answer that proves it did not.
 4. WaneBar writes only inside `~/Library/Application Support/WaneBar/`, its own
    `UserDefaults`, and the empty per-call working directories of §3.1 under
    `$TMPDIR`, each removed when its call ends. (The debug render of
@@ -57,7 +58,7 @@ Window        { kind, remaining: 0…1, resetsAt: Date?, duration: TimeInterval?
 Balance       { usd: Double, diem: Double }      (Venice only; no maximum, never a bar)
 Reading       { provider, plan: String?, windows: [Window], balance: Balance?, fetchedAt: Date }
 FetchError    = notInstalled | signedOut | timedOut | exited | malformed
-              | noWindows | slashCommandsDisabled | guardTripped
+              | noWindows | slashCommandsDisabled | guardTripped | unconfirmed
 ProviderState { lastGood: Reading?, error: FetchError?, errorAt: Date?, nextAttempt: Date }
 ```
 
@@ -91,7 +92,10 @@ Claude Code 2.1.332, Codex CLI 0.172.0, Antigravity CLI 1.5.17 (re-checked
 A GUI app does not get the shell's `PATH`, and WaneBar does not start a login
 shell to find one. For `claude`, `codex`, `agy` (Antigravity) and `opencode`,
 the first executable file of: `~/.local/bin/<name>`,
-`/opt/homebrew/bin/<name>`, `/usr/local/bin/<name>`. None → `notInstalled`.
+`/opt/homebrew/bin/<name>`, `/usr/local/bin/<name>`, then where common
+installers put one: `~/.opencode/bin` (OpenCode's script), `~/.bun/bin`,
+`~/.volta/bin`, `~/.npm-global/bin`, and `~/.nvm/versions/node/*/bin`,
+newest Node first. None → `notInstalled`; found but failing to start → `exited`.
 
 Antigravity is the standalone CLI (`curl -fsSL
 https://antigravity.google/cli/install.sh | bash`, installs `~/.local/bin/agy`),
@@ -197,6 +201,10 @@ file setting. So:
    sends it without `command` when sign-in or the quota request fails. A
    `SUCCESS` answer must also have `command.name == "usage"`, otherwise
    `guardTripped`.
+4. Fail closed: no answer within the timeout, stdout over the cap, or a
+   clean exit whose stdout is not JSON → `unconfirmed`, which pauses like
+   `guardTripped`: nothing proves the call stayed off the model. A non-zero
+   exit without JSON (a crash, signed out) stays an ordinary error.
 
 No `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`: with it the CLI stopped signing in
 (2026-12-02) while the keychain token kept working, so WaneBar leaves the
@@ -287,11 +295,16 @@ Everything else in the answer (rate limits, tier, epoch) is ignored.
   2, then 5 min, then at the normal interval.
 - `lastGood` of each provider and the notification ledger (§7) persist in
   `~/Library/Application Support/WaneBar/state.json`, so the bar is never blank
-  after a relaunch. A corrupt file is ignored and replaced. The app and the
+  after a relaunch. A corrupt file is ignored and replaced; a field that cannot
+  be read (another build, an unknown provider) is dropped on its own, so a
+  pause is never lost with it. The app and the
   CLI change it only under an exclusive lock on `state.lock` next to it
   (read, merge, write), so neither loses the other's pauses or ledger keys.
   Every write drops ledger keys older than 8 days.
-- A reading is **stale** when `now - fetchedAt > max(2 × interval, 15 min)`.
+- A reading is **stale** when `now - fetchedAt > max(2 × interval, 15 min)`,
+  or when `fetchedAt` is more than a minute in the future (the clock was set
+  back). A tick is also due when `now` is before the last attempt, so a
+  clock set back does not stop the schedule.
 
 ## 5. Derived values
 
@@ -342,16 +355,16 @@ amber for low, red for critical, on the fill and the value.
 - A template `NSImage`, 18 × 16 pt, four 3 pt vertical bars at x = 0, 5,
   10, 15 (radius 1.25, track 24% alpha, fill clipped to the track), in fixed
   order Claude · Codex · Gemini · OpenCode. Venice has no
-  fraction and no bar. Each bar: a track at 28% alpha and a fill at full
+  fraction and no bar. Each bar: a track at 24% alpha and a fill at full
   alpha whose height is `tightest(reading).remaining` of that provider.
   Minimum visible fill 1.5 pt when remaining > 0.
 - 0% left: the full track, no fill. No reading at all, or disabled: no
-  track, only a 1.5 pt stub at the bottom at 28% alpha, so "empty" and
+  track, only a 1.5 pt stub at the bottom at 24% alpha, so "empty" and
   "unknown" look different. Stale reading: the fill at 50% alpha.
 - No number next to the glyph: one percentage cannot say whose limit it is,
   and the bars already show which provider is low. Exact values are in the
   popover; the accessibility label speaks them.
-- No colour, ever. The image is regenerated only when a value changes.
+- No colour, ever.
 - Accessibility label: "WaneBar: Claude 94%, Codex 58%, Gemini 18%, OpenCode
   82% left, Venice $25.00".
 
@@ -364,7 +377,6 @@ colour is opaque and set per scheme (background #1E1E1E / #FFFFFF, card
 semi-transparent or vibrant fills let the desktop show through, washing
 the popover out over a light desktop and muddying it over a dark one. As in the mockup:
 
-- Header: "WaneBar", right side "Updated 2m ago".
 - Header: "WaneBar" 12 pt medium secondary, "Updated 2m ago" 11 pt tertiary.
 - One card per enabled provider (radius 9 continuous, fill primary at 5%
   dark / 3.5% light, 0.5 pt border at 9% / 6%, 11 × 8 pt padding, 6 pt
@@ -373,7 +385,7 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   "Low" pill when its tightest window is low. Header 18 pt, rows 20 pt high,
   2 pt apart.
 - A window row is one line on a 286 pt grid: label (38) · bar (flexible)
-  · reset day and time (104, right-aligned, 10.5 pt, §5.2) · percent (34),
+  · reset day and time (104, right-aligned, 10.5 pt, §5.2) · percent (40),
   6 pt gaps. Healthy values stay quiet: fill primary at 52% dark / 40% light
   (65% with Increased Contrast) on a 6 pt track, percent 12 pt medium at 82%.
   Low and critical: full-colour fill and 12.5 pt semibold value (low text
@@ -399,8 +411,8 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   - `noWindows`: "<CLI> reported no limits."
   - `slashCommandsDisabled`: "Slash commands are off in Antigravity
     settings, so /usage would reach the model. Not asking."
-  - `guardTripped`: "Paused: <CLI> reported model usage for a quota check.
-    Turn it back on in Settings."
+  - `guardTripped` and `unconfirmed`: "Paused: <CLI> may have used the
+    model for a quota check. Turn it back on in Settings."
 - Footer: refresh button (spins while a refresh runs) and a gear menu:
   Launch at login ✓, Settings… (⌘,), Quit WaneBar (⌘Q).
 - Hover on a ticked bar shows "Even spend would leave 43% now."; on the
@@ -443,7 +455,7 @@ SwiftPM only, no Xcode project. Targets: `WaneCore` (library: model,
 parsers, process runner, providers, pace, scheduler, ledger), `WaneApp`
 (SwiftUI app), `wane` (CLI). `Scripts/bundle.sh` assembles
 `build/WaneBar.app` (Info.plist with `LSUIElement`, bundle id
-`dev.ndmik.wane`), signs it ad hoc, and with `--install` copies it to
+`dev.ndmik.wane`, the icon `Bundling/AppIcon.icns`), signs it ad hoc, and with `--install` copies it to
 `/Applications` and restarts it.
 
 The app was called Wane until 2026-12-07. The bundle id, the Keychain service

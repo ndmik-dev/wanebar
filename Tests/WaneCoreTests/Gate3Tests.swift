@@ -17,7 +17,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
                 group.addTask {
                     let mine = StateStore(url: state.url)
                     for index in 0..<40 {
-                        try? mine.update { $0.ledger.fired["w\(writer)-\(index)"] = now }
+                        try? mine.update(now: now) { $0.ledger.fired["w\(writer)-\(index)"] = now }
                     }
                 }
             }
@@ -27,7 +27,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
 
     @Test func updatePrunesOldLedgerKeys() throws {
         let state = store()
-        try state.update { $0.ledger.fired["old"] = now.addingTimeInterval(-9 * 86400); $0.ledger.fired["new"] = now }
+        try state.update(now: now) { $0.ledger.fired["old"] = now.addingTimeInterval(-9 * 86400); $0.ledger.fired["new"] = now }
         try state.update(now: now) { _ in }
         #expect(Array(state.load().ledger.fired.keys) == ["new"])
     }
@@ -95,7 +95,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(delivered == ["Gemini weekly at 18%"])
 
         // The same crossing again after a relaunch: previous 30% (a stale last reading) and now 18%.
-        try state.update { $0.lastGood[.gemini] = try gemini(0.3, clock).get() }
+        try state.update(now: clock.now) { $0.lastGood[.gemini] = try gemini(0.3, clock).get() }
         let second = UsageStore(providers: [ScriptedProvider(.gemini, [gemini(0.18, clock)])],
                                 stateStore: state, interval: 300, now: { clock.now })
         second.notifications(thresholds: { [0.2, 0.05] }, deliver: { delivered.append($0.title); return true })
