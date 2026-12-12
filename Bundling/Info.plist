@@ -11,6 +11,8 @@
 	<string>dev.ndmik.wane</string>
 	<key>CFBundleExecutable</key>
 	<string>WaneBar</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
