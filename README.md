@@ -8,6 +8,8 @@
   AI coding subscription limits, one glance from the macOS menu bar.
   <br>
   <sub>macOS 14+ · Swift 6 · MIT</sub>
+  <br><br>
+  <a href="https://github.com/ndmik-dev/wanebar/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ndmik-dev/wanebar/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
 <br>
