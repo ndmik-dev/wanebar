@@ -44,9 +44,12 @@ let stopSources = [SIGINT, SIGTERM, SIGHUP].map { number in
 
 let pausedBefore = store.load().paused
 let (snapshot, paused) = await Snapshot.fetch([ClaudeProvider(), CodexProvider(), GeminiProvider(), OpenCodeProvider(), VeniceProvider()], paused: pausedBefore)
-if paused != pausedBefore {
-    // Under the state lock: the app may be writing readings or its notification ledger.
-    try? store.update { $0.paused.formUnion(paused) }
+let tripped = paused.subtracting(pausedBefore)
+if !tripped.isEmpty {
+    // Only the new trips: a pause lifted with `--resume` during this run stays lifted.
+    do { try store.update { $0.paused.formUnion(tripped) } } catch {
+        FileHandle.standardError.write(Data("wane: could not record the pause in state.json\n".utf8))
+    }
 }
 if arguments.contains("--json") {
     let encoder = JSONEncoder.waneCLI
