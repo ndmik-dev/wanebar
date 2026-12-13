@@ -70,6 +70,21 @@ import Testing
         #expect(gemini.calls == 2)
     }
 
+    /// After the clock is set back, a reading dated in the future must not beat a fresh one on disk.
+    @Test func futureReadingOnDiskLosesToAFreshOne() async throws {
+        let clock = Clock()
+        let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-fut-\(UUID().uuidString)/state.json"))
+        let window = Window(kind: .weekly, remaining: 0.9, resetsAt: nil, duration: nil)
+        try state.update { $0.lastGood[.claude] = Reading(provider: .claude, plan: nil, windows: [window],
+                                                           fetchedAt: clock.now.addingTimeInterval(3600)) }
+        let fresh = Reading(provider: .claude, plan: nil, windows: [Window(kind: .weekly, remaining: 0.4, resetsAt: nil, duration: nil)],
+                            fetchedAt: clock.now)
+        let store = UsageStore(providers: [ScriptedProvider(.claude, [.success(fresh)])], stateStore: state, interval: 300,
+                               now: { clock.now })
+        await store.refresh(.launch)
+        #expect(state.load().lastGood[.claude] == fresh)
+    }
+
     @Test func resumeClearsAPause() async throws {
         let clock = Clock()
         let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-unc-\(UUID().uuidString)/state.json"))

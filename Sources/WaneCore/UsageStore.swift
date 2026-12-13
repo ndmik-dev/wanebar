@@ -186,12 +186,16 @@ public final class UsageStore {
     }
 
     /// Merges into the file under its lock: ledger keys from either side are kept and this
-    /// process's readings replace older ones. Pauses are left as recorded there.
+    /// process's readings replace older ones and ones dated in the future. Pauses are left as recorded there.
     private func save() {
         let lastGood = states.compactMapValues(\.lastGood)
+        let time = now()
         var merged: PersistedState?
-        try? stateStore.update(now: now()) { disk in
-            disk.lastGood.merge(lastGood) { old, new in new.fetchedAt >= old.fetchedAt ? new : old }
+        try? stateStore.update(now: time) { disk in
+            // A reading from the future (the clock was set back) is no newer than anything.
+            disk.lastGood.merge(lastGood) { old, new in
+                new.fetchedAt >= old.fetchedAt || old.fetchedAt > time.addingTimeInterval(60) ? new : old
+            }
             disk.ledger.fired.merge(ledger.fired) { max($0, $1) }
             merged = disk
         }

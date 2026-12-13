@@ -130,6 +130,10 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(TextStyle.age(now.addingTimeInterval(-47 * 60), now: now) == "47m old")
         #expect(TextStyle.age(now.addingTimeInterval(-3 * 3600 - 100), now: now) == "3h old")
         #expect(TextStyle.age(now.addingTimeInterval(-2 * 86400), now: now) == "2d old")
+        // Dated in the future: the clock was set back, so the age is unknown.
+        #expect(TextStyle.updated(now.addingTimeInterval(3600), now: now) == "Update time unknown")
+        #expect(TextStyle.age(now.addingTimeInterval(3600), now: now) == "Age unknown")
+        #expect(TextStyle.updated(now.addingTimeInterval(30), now: now) == "Updated just now")
     }
 
     @Test func dayAndTime() {

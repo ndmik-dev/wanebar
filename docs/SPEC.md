@@ -334,7 +334,9 @@ ending left of the tick says it, and the fill colour still means only the
   more than it is.
 - Window labels: session "5h", weekly "Week", monthly "Month", other by
   duration ("30d", "24h").
-- "Updated 2m ago" from the newest `fetchedAt`; "Updated just now" under 60 s.
+- "Updated 2m ago" from the newest `fetchedAt`; "Updated just now" under 60 s;
+  "Update time unknown" (and the stale pill "Age unknown") when it is more than
+  a minute in the future.
 - Stale block tag: "47m old" / "3h old".
 
 ### 5.3 Levels

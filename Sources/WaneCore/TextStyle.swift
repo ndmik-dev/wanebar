@@ -106,11 +106,14 @@ public struct TextStyle: Sendable {
 
     public static func updated(_ date: Date, now: Date) -> String {
         let seconds = now.timeIntervalSince(date)
+        // More than a minute in the future means the clock was set back (SPEC §4).
+        if seconds < -60 { return "Update time unknown" }
         return seconds < 60 ? "Updated just now" : "Updated \(ago(seconds)) ago"
     }
 
     public static func age(_ date: Date, now: Date) -> String {
-        "\(ago(now.timeIntervalSince(date))) old"
+        let seconds = now.timeIntervalSince(date)
+        return seconds < -60 ? "Age unknown" : "\(ago(seconds)) old"
     }
 
     private static func ago(_ seconds: TimeInterval) -> String {
