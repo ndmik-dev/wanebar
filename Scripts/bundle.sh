@@ -23,6 +23,10 @@ if [ "${1:-}" = "--install" ]; then
 	# The app stops its running CLIs before it exits (up to a few seconds); `open` would reuse it.
 	i=0
 	while pgrep -f "WaneBar.app/Contents/MacOS/WaneBar" >/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+	if pgrep -f "WaneBar.app/Contents/MacOS/WaneBar" >/dev/null; then
+		echo "error: the running WaneBar did not quit; quit it and run this again" >&2
+		exit 1
+	fi
 	rm -rf /Applications/WaneBar.app /Applications/Wane.app
 	cp -R "$APP" /Applications/WaneBar.app
 	open /Applications/WaneBar.app
