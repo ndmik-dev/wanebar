@@ -5,7 +5,7 @@ import Testing
 
 @Suite(.serialized) struct PauseUnderLockTests {
     private func gemini(_ home: FakeHome, output: String) throws -> URL {
-        try home.install("agy", script: "touch \"$0.ran\"\ncat <<'JSON'\n\(output)\nJSON\n")
+        try home.install("agy", script: GeminiProviderTests.agy("cat <<'JSON'\n\(output)\nJSON\n"))
     }
 
     @Test func pauseRecordedElsewhereStopsTheCallUnderTheLock() async throws {
@@ -50,12 +50,12 @@ import Testing
         #expect(store.states[.gemini]?.error == nil)
     }
 
-    @Test func resumeClearsAnUnconfirmedPause() async throws {
+    @Test func resumeClearsAPause() async throws {
         let clock = Clock()
         let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-unc-\(UUID().uuidString)/state.json"))
         let ok: Result<Reading, FetchError> = .success(Reading(provider: .gemini, plan: nil, windows: [
             Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: clock.now))
-        let gemini = ScriptedProvider(.gemini, [.failure(.unconfirmed), ok])
+        let gemini = ScriptedProvider(.gemini, [.failure(.guardTripped), ok])
         let store = UsageStore(providers: [gemini], stateStore: state, interval: 300, now: { clock.now })
         await store.refresh(.launch)
         #expect(store.paused == [.gemini])

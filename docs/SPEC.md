@@ -27,17 +27,15 @@ spec wins.
    `~/Library/Application Support/WaneBar/locks/` before starting a CLI, and
    wait for it within their timeout. Once quitting starts, no new child is
    launched, and launches already under way are stopped too.
-3a. A model turn must never happen by accident. Antigravity gets three guards
-   (§3.4): a settings pre-check, a forced setting, and a post-check that
-   pauses Gemini if the CLI ever reports a turn or tokens, or ends without
-   the answer that proves it did not.
+3a. A model turn must never happen by accident. Antigravity is asked only
+   through `agy usage`, a subcommand that takes no prompt, and only when the
+   CLI is new enough to have it; a post-check pauses Gemini if the answer
+   ever reports a turn or tokens (§3.4).
 4. WaneBar writes only inside `~/Library/Application Support/WaneBar/`, its own
    `UserDefaults`, and the empty per-call working directories of §3.1 under
    `$TMPDIR`, each removed when its call ends. (The debug render of
    `WANE_SAMPLE=1 WANE_RENDER=<dir>` writes only under `/tmp` or `$TMPDIR`
    and never touches preferences.) Outside the CLIs themselves it reads only
-   the Antigravity `settings.json` of §3.4 (only the `disableSlashCommands`
-   key), and
    the Venice API key from the Keychain through `/usr/bin/security` (§3.6),
    which is held in memory for the one request and never stored or logged.
 5. Account identifiers (email, organisation, account id, user id) are never
@@ -58,7 +56,7 @@ Window        { kind, remaining: 0…1, resetsAt: Date?, duration: TimeInterval?
 Balance       { usd: Double, diem: Double }      (Venice only; no maximum, never a bar)
 Reading       { provider, plan: String?, windows: [Window], balance: Balance?, fetchedAt: Date }
 FetchError    = notInstalled | signedOut | timedOut | exited | malformed
-              | noWindows | slashCommandsDisabled | guardTripped | unconfirmed
+              | noWindows | outdated | guardTripped
 ProviderState { lastGood: Reading?, error: FetchError?, errorAt: Date?, nextAttempt: Date }
 ```
 
@@ -172,28 +170,27 @@ Window kind by `windowDurationMins`: 300 → session, 10080 → weekly, anything
 else → other with the label from §5.2. A null `primary`/`secondary` is left
 out. `rateLimitsByLimitId`, credits and reset credits are ignored.
 
-### 3.4 Gemini — Antigravity `/usage`
+### 3.4 Gemini — Antigravity `agy usage`
 
 ```
-agy -p /usage --output-format json \
-  --settings '{"disableSlashCommands":false}'
+agy --version
+agy usage --json
 ```
 
-stdin `/dev/null`, timeout 60 s. Measured: ~2 s, `num_turns 0`,
-`usage.total_tokens 0`.
+stdin `/dev/null`, one timeout of 60 s for both. Measured with 1.5.30: ~2 s,
+`num_turns 0`, `usage.total_tokens 0`, the same JSON as the headless
+`agy -p /usage --output-format json` used before.
 
-**Why the guards.** With `disableSlashCommands` (setting or
-`--disable-slash-commands`), headless mode sends a prompt that starts with
-`/` as typed instead of running the command
-([docs](https://antigravity.google/docs/cli/reference.md)), so `/usage` would
-become a model turn. The docs do not say whether `--settings` overrides a
-file setting. So:
+**Why this call.** `agy usage` arrived in 1.5.22 to "check account quota
+from the command line without starting a conversation". It takes no prompt,
+so unlike `-p /usage` it cannot turn into a model turn when slash commands
+are off, and a run that hangs (a network stall, a Mac that falls asleep in
+the middle) proves nothing worse than a missing answer. So:
 
-1. Pre-check: before each call, read `~/.gemini/antigravity-cli/settings.json`
-   if present. `"disableSlashCommands": true`, or a file that is not JSON →
-   `slashCommandsDisabled`, no call.
-2. Force: pass `--settings '{"disableSlashCommands":false}'` as above.
-3. Post-check, whenever stdout is a JSON object and before the exit code is
+1. Version: `agy --version` must print a version of 1.5.22 or later. An
+   older or unreadable version → `outdated`, and `agy usage` is not run: an
+   older CLI might take the word as a prompt. There is no fallback to `-p`.
+2. Post-check, whenever stdout is a JSON object and before the exit code is
    considered: the answer must have numeric `num_turns == 0` and
    `usage.total_tokens == 0`. Missing, null or non-numeric counters do not
    confirm it → `guardTripped`. An answer with `status != "SUCCESS"` that
@@ -201,10 +198,8 @@ file setting. So:
    sends it without `command` when sign-in or the quota request fails. A
    `SUCCESS` answer must also have `command.name == "usage"`, otherwise
    `guardTripped`.
-4. Fail closed: no answer within the timeout, stdout over the cap, or a
-   clean exit whose stdout is not JSON → `unconfirmed`, which pauses like
-   `guardTripped`: nothing proves the call stayed off the model. A non-zero
-   exit without JSON (a crash, signed out) stays an ordinary error.
+3. No answer within the timeout → `timedOut`; stdout over the cap or a clean
+   exit whose stdout is not JSON → `malformed`. Neither pauses.
 
 No `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`: with it the CLI stopped signing in
 (2026-12-02) while the keychain token kept working, so WaneBar leaves the
@@ -409,10 +404,10 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   - `exited` / `malformed`: "<CLI> returned an error." / "<CLI> returned
     something WaneBar cannot read."
   - `noWindows`: "<CLI> reported no limits."
-  - `slashCommandsDisabled`: "Slash commands are off in Antigravity
-    settings, so /usage would reach the model. Not asking."
-  - `guardTripped` and `unconfirmed`: "Paused: <CLI> may have used the
-    model for a quota check. Turn it back on in Settings."
+  - `outdated`: "<CLI> is too old to report quota. Update it to 1.5.22 or
+    later."
+  - `guardTripped`: "Paused: <CLI> may have used the model for a quota
+    check. Turn it back on in Settings."
 - Footer: refresh button (spins while a refresh runs) and a gear menu:
   Launch at login ✓, Settings… (⌘,), Quit WaneBar (⌘Q).
 - Hover on a ticked bar shows "Even spend would leave 43% now."; on the
@@ -421,7 +416,7 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
 ### 6.3 Settings window
 
 Providers: a switch per provider with its source line ("get_usage · no
-tokens", "app-server · no tokens", "agy /usage · no tokens", "opencode
+tokens", "app-server · no tokens", "agy usage · no tokens", "opencode
 usage limits · no tokens", "api.venice.ai balance · key in Keychain") and
 current status. Behaviour: Refresh every, Notify (20% and 5%
 / 5% only / Off), Launch at login (`SMAppService.mainApp`).

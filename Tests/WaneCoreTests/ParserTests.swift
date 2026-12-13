@@ -285,18 +285,22 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
     @Test func failures() throws {
         #expect(AntigravityParser.usage(Data(), exitCode: 1, stderr: "Error: authentication required. Run 'antigravity' to log in", now: now) == .failure(.signedOut))
         #expect(AntigravityParser.usage(Data(), exitCode: 2, stderr: "panic", now: now) == .failure(.exited))
-        // A clean exit with text instead of JSON could be a model reply: unconfirmed, which pauses.
-        #expect(AntigravityParser.usage(Data("oops".utf8), exitCode: 0, stderr: "", now: now) == .failure(.unconfirmed))
+        // `agy usage` takes no prompt, so text instead of JSON is only unreadable.
+        #expect(AntigravityParser.usage(Data("oops".utf8), exitCode: 0, stderr: "", now: now) == .failure(.malformed))
         let failed = setting(try fixtureObject("agy-usage.json"), ["status"], "ERROR")
         #expect(AntigravityParser.usage(try encode(failed), exitCode: 0, stderr: "", now: now) == .failure(.exited))
     }
 
-    @Test func slashSettingDetected() {
-        #expect(AntigravityParser.disablesSlashCommands(Data(#"{"disableSlashCommands": true, "auth": {}}"#.utf8)))
-        #expect(!AntigravityParser.disablesSlashCommands(Data(#"{"disableSlashCommands": false}"#.utf8)))
-        #expect(!AntigravityParser.disablesSlashCommands(Data(#"{"auth": {}}"#.utf8)))
-        // A file we cannot read as JSON might hide the setting: treat it as disabling.
-        #expect(AntigravityParser.disablesSlashCommands(Data("{ broken".utf8)))
+    @Test func usageCommandNeedsVersion1_5_22() {
+        #expect(AntigravityParser.hasUsageCommand("1.5.22"))
+        #expect(AntigravityParser.hasUsageCommand("1.5.30\n"))
+        #expect(AntigravityParser.hasUsageCommand("agy version 1.10.0"))
+        #expect(AntigravityParser.hasUsageCommand("2.0.0"))
+        #expect(!AntigravityParser.hasUsageCommand("1.5.21"))
+        #expect(!AntigravityParser.hasUsageCommand("1.4.99"))
+        #expect(!AntigravityParser.hasUsageCommand("0.9.0"))
+        #expect(!AntigravityParser.hasUsageCommand("dev"))
+        #expect(!AntigravityParser.hasUsageCommand(""))
     }
 }
 

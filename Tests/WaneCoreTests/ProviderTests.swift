@@ -156,24 +156,46 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
 }
 
 @Suite(.serialized) struct GeminiProviderTests {
+    /// A fake `agy`: `--version` prints `version`, anything else runs `script`.
+    static func agy(version: String = "1.5.30", _ script: String) -> String {
+        "if [ \"$1\" = --version ]; then echo '\(version)'; exit 0; fi\ntouch \"$0.ran\"\n" + script
+    }
+
     /// The standalone Antigravity CLI, `agy`, in one of the usual binary directories.
-    private func setUp(_ home: FakeHome, output: String) throws -> URL {
-        try home.install("agy", script: "touch \"$0.ran\"\ncat <<'JSON'\n\(output)\nJSON\n")
+    private func setUp(_ home: FakeHome, version: String = "1.5.30", output: String) throws -> URL {
+        try home.install("agy", script: Self.agy(version: version, "cat <<'JSON'\n\(output)\nJSON\n"))
     }
 
     private func ran(_ binary: URL) -> Bool {
         FileManager.default.fileExists(atPath: binary.path + ".ran")
     }
 
-    @Test func readsUsageWithForcedSettingAndNoProfile() async throws {
+    @Test func readsUsageThroughTheSubcommandAndNoProfile() async throws {
         let home = try FakeHome()
         let binary = try setUp(home, output: try fixtureLine("agy-usage.json"))
         let reading = try await GeminiProvider(paths: home.paths, timeout: 5).fetch().get()
         #expect(reading.windows.count == 2)
+        #expect(GeminiProvider.arguments == ["usage", "--json"])
         #expect(home.recorded(binary, "args") == GeminiProvider.arguments)
         let env = home.recorded(binary, "env")
         #expect(!env.contains { $0.hasPrefix("GEMINI_HOME=") })
         #expect(!env.contains { $0.hasPrefix("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=") })
+    }
+
+    /// Before 1.5.22 there is no `usage` subcommand, and the word might be taken as a prompt.
+    @Test func olderCLIIsNeverAsked() async throws {
+        let home = try FakeHome()
+        let binary = try setUp(home, version: "1.5.21", output: try fixtureLine("agy-usage.json"))
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.outdated))
+        #expect(!ran(binary))
+        #expect(!FetchError.outdated.pausesProvider)
+    }
+
+    @Test func unreadableVersionIsNeverAsked() async throws {
+        let home = try FakeHome()
+        let binary = try setUp(home, version: "antigravity dev build", output: try fixtureLine("agy-usage.json"))
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.outdated))
+        #expect(!ran(binary))
     }
 
     /// The copy bundled with T3 Code is never used, even when it is the only one.
@@ -193,20 +215,12 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
         #expect(StateStore(url: home.paths.stateFile).load().paused.isEmpty)
     }
 
-    @Test func userSettingDisablingSlashCommandsBlocksTheCall() async throws {
+    /// `agy usage` takes no prompt, so a settings file no longer matters.
+    @Test func slashCommandSettingDoesNotMatter() async throws {
         let home = try FakeHome()
-        let binary = try setUp(home, output: try fixtureLine("agy-usage.json"))
+        _ = try setUp(home, output: try fixtureLine("agy-usage.json"))
         try home.write(#"{"disableSlashCommands": true}"#, to: ".gemini/antigravity-cli/settings.json")
-        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.slashCommandsDisabled))
-        #expect(!ran(binary))
-    }
-
-    @Test func unreadableSettingsBlockTheCall() async throws {
-        let home = try FakeHome()
-        let binary = try setUp(home, output: try fixtureLine("agy-usage.json"))
-        try home.write("{not json", to: ".gemini/antigravity-cli/settings.json")
-        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.slashCommandsDisabled))
-        #expect(!ran(binary))
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch().map(\.windows.count) == .success(2))
     }
 
     @Test func modelTurnTripsTheGuard() async throws {
@@ -222,37 +236,35 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.notInstalled))
     }
 
-    /// A call that never confirms zero turns pauses, like a tripped guard: it might be a model turn.
-    @Test func timeoutPauses() async throws {
+    /// A hang (a network stall, a sleep in the middle) is an ordinary error: no prompt was sent.
+    @Test func timeoutDoesNotPause() async throws {
         let home = try FakeHome()
-        try home.install("agy", script: "sleep 5\n")
-        let result = await GeminiProvider(paths: home.paths, timeout: 0.5).fetch()
-        #expect(result == .failure(.unconfirmed))
-        #expect(FetchError.unconfirmed.pausesProvider)
-        #expect(FetchError.unconfirmed.message(for: .gemini) == FetchError.guardTripped.message(for: .gemini))
+        try home.install("agy", script: Self.agy("sleep 5\n"))
+        #expect(await GeminiProvider(paths: home.paths, timeout: 0.5).fetch() == .failure(.timedOut))
+        #expect(StateStore(url: home.paths.stateFile).load().paused.isEmpty)
     }
 
-    @Test func textReplyPauses() async throws {
+    @Test func textReplyIsMalformed() async throws {
         let home = try FakeHome()
-        try home.install("agy", script: "echo 'Here is your usage summary.'\n")
-        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.unconfirmed))
+        try home.install("agy", script: Self.agy("echo 'Here is your usage summary.'\n"))
+        #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.malformed))
     }
 
-    @Test func overflowPauses() async throws {
+    @Test func overflowIsMalformed() async throws {
         let home = try FakeHome()
-        try home.install("agy", script: "head -c 5000000 /dev/zero | tr '\\0' a\n")
-        #expect(await GeminiProvider(paths: home.paths, timeout: 10).fetch() == .failure(.unconfirmed))
+        try home.install("agy", script: Self.agy("head -c 5000000 /dev/zero | tr '\\0' a\n"))
+        #expect(await GeminiProvider(paths: home.paths, timeout: 10).fetch() == .failure(.malformed))
     }
 
     @Test func crashWithoutOutputIsAnOrdinaryError() async throws {
         let home = try FakeHome()
-        try home.install("agy", script: "echo 'dyld: library not loaded' >&2\nexit 1\n")
+        try home.install("agy", script: Self.agy("echo 'dyld: library not loaded' >&2\nexit 1\n"))
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.exited))
     }
 
     @Test func signedOut() async throws {
         let home = try FakeHome()
-        try home.install("agy", script: "echo \"Error: authentication required. Run 'agy' to log in\" >&2\nexit 1\n")
+        try home.install("agy", script: Self.agy("echo \"Error: authentication required. Run 'agy' to log in\" >&2\nexit 1\n"))
         #expect(await GeminiProvider(paths: home.paths, timeout: 5).fetch() == .failure(.signedOut))
     }
 }

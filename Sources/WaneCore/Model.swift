@@ -127,9 +127,9 @@ public struct Reading: Codable, Sendable, Equatable {
 
 public enum FetchError: String, Codable, Error, Sendable, Equatable {
     case notInstalled, signedOut, timedOut, exited, malformed, noWindows
-    case slashCommandsDisabled, guardTripped
-    /// Antigravity ended without the answer that proves no model turn ran (timeout, text, overflow).
-    case unconfirmed
+    case guardTripped
+    /// The Antigravity CLI predates `agy usage` (1.5.22), or its version cannot be read.
+    case outdated
 
     /// Fixed message per code (SPEC §6.2); raw CLI output never reaches the UI.
     public func message(for provider: Provider) -> String {
@@ -145,16 +145,14 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
         case .exited: return "\(cli) returned an error."
         case .malformed: return "\(cli) returned something WaneBar cannot read."
         case .noWindows: return "\(cli) reported no limits."
-        case .slashCommandsDisabled:
-            return "Slash commands are off in Antigravity settings, so /usage would reach the model. Not asking."
-        // One text for both: after a relaunch a pause is only "paused", whatever caused it.
-        case .guardTripped, .unconfirmed:
+        case .outdated: return "\(cli) is too old to report quota. Update it to 1.5.22 or later."
+        case .guardTripped:
             return "Paused: \(provider.cliName) may have used the model for a quota check. Turn it back on in Settings."
         }
     }
 
     /// Errors that stop further calls until the owner acts.
-    public var pausesProvider: Bool { self == .guardTripped || self == .unconfirmed }
+    public var pausesProvider: Bool { self == .guardTripped }
 }
 
 public enum Level: Sendable, Equatable {

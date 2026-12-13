@@ -41,7 +41,7 @@ struct SettingsView: View {
         let source = switch provider {
         case .claude: "claude get_usage · no tokens"
         case .codex: "codex app-server · no tokens"
-        case .gemini: "agy /usage · no tokens"
+        case .gemini: "agy usage · no tokens"
         case .opencode: "opencode usage limits · no tokens"
         case .venice: "api.venice.ai balance · key in Keychain"
         }

@@ -42,7 +42,7 @@ Other trackers read OAuth tokens and call private endpoints. WaneBar asks only t
 |---|---|
 | Claude Code | `claude` control request `get_usage` |
 | Codex | `codex app-server` `account/rateLimits/read` |
-| Gemini | Antigravity CLI `agy -p /usage`, guarded against reaching the model |
+| Gemini | Antigravity CLI `agy usage --json` (1.5.22+), which takes no prompt |
 | OpenCode Go | `opencode api --standalone experimental.usage.limits` |
 | Venice | No CLI: one `GET` for the balance, key from Keychain |
 
@@ -51,9 +51,9 @@ Venice is the only network request WaneBar makes itself. No telemetry, no update
 <details>
 <summary>Model-usage guards and fail-closed checks</summary>
 
-- Antigravity runs with three guards: a pre-check on `~/.gemini/antigravity-cli/settings.json` for `disableSlashCommands`, a forced `--settings '{"disableSlashCommands":false}'` flag, and a post-check requiring zero turns and zero tokens.
-- Antigravity fails closed on timeouts, oversized output, or a clean exit without JSON, since nothing proves the call stayed off the model.
-- If the Claude or Antigravity CLI ever reports model usage, or Antigravity cannot confirm zero usage, WaneBar pauses that provider until you resume it in Settings or with `wane --resume <provider>`.
+- Antigravity is asked through `agy usage --json` (Antigravity CLI 1.5.22 or later), a subcommand that takes no prompt; an older or unreadable `agy --version` means it is not asked at all.
+- A post-check still requires zero turns and zero tokens in every answer.
+- If the Claude or Antigravity CLI ever reports model usage, WaneBar pauses that provider until you resume it in Settings or with `wane --resume <provider>`.
 - Full rules and source formats live in [docs/SPEC.md](docs/SPEC.md).
 
 </details>

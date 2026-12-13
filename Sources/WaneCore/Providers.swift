@@ -29,7 +29,6 @@ public struct Paths: Sendable {
         ] + versions.map { nvm.appendingPathComponent("\($0)/bin") })
     }
 
-    var antigravityUserSettings: URL { home.appendingPathComponent(".gemini/antigravity-cli/settings.json") }
     var supportFolder: URL { home.appendingPathComponent("Library/Application Support/WaneBar") }
     var lockDirectory: URL { supportFolder.appendingPathComponent("locks") }
     public var stateFile: URL { supportFolder.appendingPathComponent("state.json") }
@@ -202,26 +201,27 @@ public struct GeminiProvider: UsageProvider {
         self.now = now
     }
 
-    static let arguments = ["-p", "/usage", "--output-format", "json", "--settings", #"{"disableSlashCommands":false}"#]
-
-    /// Pre-check: a settings file that sets (or might set) `disableSlashCommands`.
-    func slashCommandsDisabled() -> Bool {
-        let url = paths.antigravityUserSettings
-        guard FileManager.default.fileExists(atPath: url.path) else { return false }
-        guard let data = try? Data(contentsOf: url) else { return true }
-        return AntigravityParser.disablesSlashCommands(data)
-    }
+    /// A subcommand that takes no prompt, so it cannot become a model turn (SPEC §3.4).
+    static let arguments = ["usage", "--json"]
 
     public func fetch() async -> Result<Reading, FetchError> {
         guard let binary = paths.binary("agy") else { return .failure(.notInstalled) }
-        if slashCommandsDisabled() { return .failure(.slashCommandsDisabled) }
-        let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
-                               environment: paths.environment(for: binary), interactive: false)
+        let environment = paths.environment(for: binary)
         let deadline = Date().addingTimeInterval(timeout)
+        // An older CLI has no `usage` subcommand and might read the word as a prompt.
+        let check = ProcessSpec(executable: binary, arguments: ["--version"], environment: environment, interactive: false)
+        guard let versionChild = try? ChildProcess.launch(check) else { return .failure(.exited) }
+        let version = await versionChild.collect(until: deadline)
+        await versionChild.terminate()
+        guard let version else { return .failure(.timedOut) }
+        guard version.exitStatus == 0, !version.overflow,
+              AntigravityParser.hasUsageCommand(String(decoding: version.stdout, as: UTF8.self)) else {
+            return .failure(.outdated)
+        }
+        let spec = ProcessSpec(executable: binary, arguments: Self.arguments, environment: environment, interactive: false)
         return await withChild(provider, spec, paths: paths, until: deadline) { child in
-            // Fail closed (SPEC §3.4): no answer in time, or too much of it, may be a model turn.
-            guard let output = await child.collect(until: deadline) else { return .failure(.unconfirmed) }
-            if output.overflow { return .failure(.unconfirmed) }
+            guard let output = await child.collect(until: deadline) else { return .failure(.timedOut) }
+            if output.overflow { return .failure(.malformed) }
             return AntigravityParser.usage(output.stdout, exitCode: output.exitStatus, stderr: output.stderrTail, now: now())
         }
     }

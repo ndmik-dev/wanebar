@@ -134,10 +134,11 @@ public enum CodexParser {
 // MARK: - Antigravity
 
 public enum AntigravityParser {
-    /// True when a settings file sets `disableSlashCommands`, or cannot be read as JSON (it might).
-    public static func disablesSlashCommands(_ settings: Data) -> Bool {
-        guard let object = JSON.object(settings) else { return true }
-        return object["disableSlashCommands"] as? Bool == true
+    /// True when `agy --version` names 1.5.22 or later, the first release with `agy usage`.
+    public static func hasUsageCommand(_ versionOutput: String) -> Bool {
+        guard let match = versionOutput.range(of: #"\d+\.\d+\.\d+"#, options: .regularExpression) else { return false }
+        let parts = versionOutput[match].split(separator: ".").compactMap { Int($0) }
+        return parts.count == 3 && !parts.lexicographicallyPrecedes([1, 5, 22])
     }
 
     public static func usage(_ stdout: Data, exitCode: Int32, stderr: String, now: Date) -> Result<Reading, FetchError> {
@@ -146,11 +147,11 @@ public enum AntigravityParser {
                 let text = stderr + String(decoding: stdout.suffix(4096), as: UTF8.self)
                 return .failure(mentionsAuth(text) || text.lowercased().contains("authentication required") ? .signedOut : .exited)
             }
-            return .failure(.unconfirmed)
+            return .failure(.malformed)
         }
         // Post-check (SPEC §3.4), before anything else: the CLI confirms zero turns and zero
         // tokens. Missing or non-numeric counters do not confirm it. An error answer that
-        // confirms them is an ordinary failure; a successful one must come from /usage.
+        // confirms them is an ordinary failure; a successful one must come from `usage`.
         let command = object["command"] as? [String: Any]
         let turns = JSON.number(object["num_turns"])
         let tokens = JSON.number((object["usage"] as? [String: Any])?["total_tokens"])
