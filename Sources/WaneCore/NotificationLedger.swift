@@ -48,7 +48,9 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
             } else if let newReset = window.resetsAt, let oldReset = before.resetsAt, newReset > oldReset,
                       window.remaining > before.remaining {
                 let oldCycle = before.cycle.map(String.init) ?? "none"
-                let hadCrossed = thresholds.contains { fired["\(id)/\(oldCycle)/\($0)"] != nil }
+                // Any crossing of that cycle counts, also under a rule that has changed since.
+                let prefix = "\(id)/\(oldCycle)/"
+                let hadCrossed = fired.keys.contains { $0.hasPrefix(prefix) && !$0.hasSuffix("/back") }
                 let key = "\(id)/\(oldCycle)/back"
                 guard hadCrossed, fired[key] == nil else { continue }
                 events.append(NotificationEvent(

@@ -58,6 +58,21 @@ import Testing
         #expect(again.isEmpty)
     }
 
+    /// A crossing notified under "20% and 5%" still earns "back" after a switch to "5% only".
+    @Test func backAfterTheRuleChanged() {
+        var ledger = NotificationLedger()
+        let oldReset = now.addingTimeInterval(600)
+        let crossed = ledger.events(previous: reading(0.3, provider: .codex, kind: .session, resetsAt: oldReset),
+                                    current: reading(0.15, provider: .codex, kind: .session, resetsAt: oldReset),
+                                    thresholds: [0.2, 0.05], now: now, style: style)
+        ledger.record(crossed[0], at: now)
+        let later = now.addingTimeInterval(900)
+        let back = ledger.events(previous: reading(0.15, provider: .codex, kind: .session, resetsAt: oldReset),
+                                 current: reading(1, provider: .codex, kind: .session, resetsAt: later.addingTimeInterval(5 * 3600)),
+                                 thresholds: [0.05], now: later, style: style)
+        #expect(back.map(\.title) == ["Codex 5h window is back"])
+    }
+
     @Test func backAfterAResetThatHadCrossed() {
         var ledger = NotificationLedger()
         let oldReset = now.addingTimeInterval(600)
