@@ -31,6 +31,8 @@ public final class UsageStore {
     /// Called after each fresh reading with the previous one, for notifications.
     public var onReading: ((_ previous: Reading?, _ current: Reading) -> Void)?
     @ObservationIgnored private var deliveries: [Task<Void, Never>] = []
+    /// Pauses this process could not write to the file; they hold here and are written again on each refresh.
+    @ObservationIgnored private var unsaved: Set<Provider> = []
 
     private let providers: [Provider: any UsageProvider]
     private let stateStore: StateStore
@@ -55,7 +57,10 @@ public final class UsageStore {
 
     /// Asks the providers this reason calls for, concurrently; returns when they have answered.
     public func refresh(_ reason: Reason) async {
-        syncPauses(with: stateStore.load().paused)
+        if !unsaved.isEmpty, (try? stateStore.update(now: now()) { $0.paused.formUnion(unsaved) }) != nil {
+            unsaved = []
+        }
+        syncPauses(with: stateStore.load().paused.union(unsaved))
         let time = now()
         let due = providers.keys.filter { provider in
             guard enabled.contains(provider), !paused.contains(provider), !refreshing.contains(provider) else { return false }
@@ -108,13 +113,14 @@ public final class UsageStore {
             states[provider] = state
             if error.pausesProvider {
                 paused.insert(provider)
-                try? stateStore.update(now: time) { $0.paused.insert(provider) }
+                do { try stateStore.update(now: time) { $0.paused.insert(provider) } } catch { unsaved.insert(provider) }
             }
             return
         }
     }
 
     public func resume(_ provider: Provider) {
+        unsaved.remove(provider)
         try? stateStore.update(now: now()) { $0.paused.remove(provider) }
         syncPauses(with: paused.subtracting([provider]))
         save()
@@ -190,7 +196,7 @@ public final class UsageStore {
             merged = disk
         }
         if let merged {
-            syncPauses(with: merged.paused)
+            syncPauses(with: merged.paused.union(unsaved))
             ledger = merged.ledger
         }
     }

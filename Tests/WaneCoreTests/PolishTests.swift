@@ -50,6 +50,26 @@ import Testing
         #expect(store.states[.gemini]?.error == nil)
     }
 
+    /// A pause that cannot be written (disk full, no permission) still holds in this process.
+    @Test func unsavedPauseHolds() async throws {
+        let clock = Clock()
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent("wane-blocker-\(UUID().uuidString)")
+        try Data().write(to: blocker)
+        let state = StateStore(url: blocker.appendingPathComponent("state.json"))
+        let ok: Result<Reading, FetchError> = .success(Reading(provider: .gemini, plan: nil, windows: [
+            Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: clock.now))
+        let gemini = ScriptedProvider(.gemini, [.failure(.guardTripped), ok])
+        let store = UsageStore(providers: [gemini], stateStore: state, interval: 300, now: { clock.now })
+        await store.refresh(.launch)
+        clock.advance(400)
+        await store.refresh(.manual)
+        #expect(gemini.calls == 1)
+        #expect(store.paused == [.gemini])
+        store.resume(.gemini)
+        await store.refresh(.manual)
+        #expect(gemini.calls == 2)
+    }
+
     @Test func resumeClearsAPause() async throws {
         let clock = Clock()
         let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-unc-\(UUID().uuidString)/state.json"))
