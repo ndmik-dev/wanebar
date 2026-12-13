@@ -133,7 +133,7 @@ From `response.response`:
 
 | Field | Use |
 |---|---|
-| `subscription_type` | plan: `max` → "Max", `pro` → "Pro", other → capitalised, null → none |
+| `subscription_type` | plan: `max` → "Max", `pro` → "Pro", other → capitalised, null → none; a value that is not a short word (letters, at most two digits, spaces, up to 24 characters) → none |
 | `rate_limits_available == false` | `noWindows` |
 | `rate_limits.five_hour.{utilization, resets_at}` | session window; `remaining = (100 - utilization)/100`; duration 5 h |
 | `rate_limits.seven_day.{utilization, resets_at}` | weekly window; duration 7 d |
@@ -163,7 +163,7 @@ From `result.rateLimits`:
 
 | Field | Use |
 |---|---|
-| `planType` | plan, capitalised (`team` → "Team") |
+| `planType` | plan, capitalised (`team` → "Team"); same filter as Claude's plan |
 | `primary`, `secondary` `{usedPercent, windowDurationMins, resetsAt}` | one window each; `remaining = (100 - usedPercent)/100`; `resetsAt` is Unix seconds |
 
 Window kind by `windowDurationMins`: 300 → session, 10080 → weekly, anything

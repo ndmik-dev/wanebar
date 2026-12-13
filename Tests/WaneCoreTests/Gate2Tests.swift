@@ -38,6 +38,11 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         var codex = try fixtureObject("codex-rate-limits.json")
         codex = setting(codex, ["result", "rateLimits", "planType"], "org-3fa85f64-5717-4562-b3fc-2c963f66afa6")
         #expect(try CodexParser.rateLimits(encode(codex), now: now).get().plan == nil)
+        // A short id (an org or workspace slug) is not a plan either.
+        for slug in ["org_westcoast", "ws-acme", "team_42"] {
+            codex = setting(codex, ["result", "rateLimits", "planType"], slug)
+            #expect(try CodexParser.rateLimits(encode(codex), now: now).get().plan == nil)
+        }
         codex = setting(codex, ["result", "rateLimits", "planType"], "enterprise")
         #expect(try CodexParser.rateLimits(encode(codex), now: now).get().plan == "Enterprise")
     }
