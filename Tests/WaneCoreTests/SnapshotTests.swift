@@ -103,6 +103,19 @@ final class CountingProvider: UsageProvider, @unchecked Sendable {
         #expect(state.ledger.fired.keys.sorted() == ["k"])
     }
 
+    /// One bad entry drops only itself: a null among the pauses, an unknown or unreadable reading.
+    @Test func unreadableEntryDropsOnlyItself() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
+        let reading = Reading(provider: .claude, plan: "Max", windows: [
+            Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        let claude = String(decoding: try JSONEncoder.wane.encode(reading), as: UTF8.self)
+        let json = #"{"paused":["gemini",null,7,"claude"],"lastGood":{"claude":"# + claude + #","zed":"# + claude + #","codex":42}}"#
+        try Data(json.utf8).write(to: url)
+        let state = StateStore(url: url).load()
+        #expect(state.paused == [.gemini, .claude])
+        #expect(state.lastGood == [.claude: reading])
+    }
+
     @Test func corruptStateIsEmpty() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
         try Data("{ nope".utf8).write(to: url)

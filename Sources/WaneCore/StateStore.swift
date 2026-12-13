@@ -15,14 +15,24 @@ public struct PersistedState: Codable, Sendable, Equatable {
         self.ledger = ledger
     }
 
-    /// Each field on its own, so an unreadable reading (another build, a new provider) never lifts a pause.
+    /// Each field and each entry on its own, so an unreadable reading (another build, a new
+    /// provider) or one bad entry among the pauses never lifts a pause.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let names = (try? container.decodeIfPresent([String].self, forKey: .paused)) ?? []
-        paused = Set(names.compactMap(Provider.init(rawValue:)))
-        lastGood = (try? container.decodeIfPresent([Provider: Reading].self, forKey: .lastGood)) ?? [:]
+        let names = (try? container.decodeIfPresent([Lenient<String>].self, forKey: .paused)) ?? []
+        paused = Set(names.compactMap { $0.value.flatMap(Provider.init(rawValue:)) })
+        let readings = (try? container.decodeIfPresent([String: Lenient<Reading>].self, forKey: .lastGood)) ?? [:]
+        lastGood = Dictionary(uniqueKeysWithValues: readings.compactMap { name, entry in
+            Provider(rawValue: name).flatMap { provider in entry.value.map { (provider, $0) } }
+        })
         ledger = (try? container.decodeIfPresent(NotificationLedger.self, forKey: .ledger)) ?? NotificationLedger()
     }
+}
+
+/// Any JSON value; `value` is nil when it is not a `T`.
+private struct Lenient<T: Decodable>: Decodable {
+    var value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 public struct StateStore: Sendable {
