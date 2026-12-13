@@ -431,11 +431,11 @@ public final class ChildRegistry: @unchecked Sendable {
     }
 
     /// Immediate SIGKILL to every live group, for an exit that cannot wait (Ctrl-C in the CLI).
+    /// A launch under way gets up to a second to register, or its child would outlive the exit.
     public func killAll() {
-        let all = lock.withLock { () -> [ChildProcess] in
-            closing = true
-            return Array(children.values)
-        }
+        lock.withLock { closing = true }
+        for _ in 0..<1000 where lock.withLock({ launching > 0 }) { usleep(1000) }
+        let all = lock.withLock { Array(children.values) }
         for child in all {
             kill(-child.pid, SIGKILL)
             try? FileManager.default.removeItem(at: child.workingDirectory)

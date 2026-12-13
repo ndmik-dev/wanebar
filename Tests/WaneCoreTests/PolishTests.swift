@@ -88,4 +88,27 @@ import Testing
         #expect(await groupIsGone(child.processGroup))
         await child.terminate(grace: 0.1)
     }
+
+    /// Ctrl-C in `wane` exits right after `killAll`, so it must wait for a launch under way.
+    @Test func killAllWaitsForALaunchUnderWay() async throws {
+        let registry = ChildRegistry()
+        #expect(registry.beginLaunch())
+        let child = try ChildProcess.launch(spec(try fakeExecutable("sleep 30\n")))
+        let added = Flag()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+            added.set()
+            registry.add(child)
+        }
+        registry.killAll()
+        #expect(added.value)
+        #expect(await groupIsGone(child.processGroup))
+        await child.terminate(grace: 0.1)
+    }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var raised = false
+    var value: Bool { lock.withLock { raised } }
+    func set() { lock.withLock { raised = true } }
 }
