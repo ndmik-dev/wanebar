@@ -30,6 +30,16 @@ func groupIsGone(_ group: pid_t) async -> Bool {
 private func soon(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(seconds) }
 
 @Suite(.serialized) struct ChildProcessTests {
+    /// The app and `wane` ignore SIGTERM to handle it themselves; a CLI must still get the default.
+    @Test func childGetsTheDefaultSIGTERMEvenWhenTheParentIgnoresIt() async throws {
+        let previous = signal(SIGTERM, SIG_IGN)
+        let child = try ChildProcess.launch(spec(try fakeExecutable("exec sleep 30\n")))
+        signal(SIGTERM, previous)
+        let started = Date()
+        await child.terminate(grace: 5)
+        #expect(Date().timeIntervalSince(started) < 2)
+    }
+
     @Test func readsLinesAndEOF() async throws {
         let child = try ChildProcess.launch(spec(try fakeExecutable("echo one\nprintf 'two\\n\\n'\nprintf 'half'\n"), interactive: true))
         #expect(await child.nextLine(until: soon(5)) == .line(Data("one".utf8)))
