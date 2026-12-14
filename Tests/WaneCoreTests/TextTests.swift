@@ -93,18 +93,26 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(style.resetTime(at: now.addingTimeInterval(12 * 3600 - 14), now: now) == "Tomorrow 12:00 am")
     }
 
-    /// A weekday alone is ambiguous more than six days out (a monthly reset, a fresh weekly window).
-    @Test func farResetsShowTheDate() {
-        #expect(style.resetTime(at: now.addingTimeInterval(6 * 86400), now: now) == "Sun 12:00 pm")
-        #expect(style.resetTime(at: now.addingTimeInterval(6 * 86400 + 60), now: now) == "Dec 6 12:01 pm")
+    /// The weekday names a day of this Monday-to-Sunday week; anything later shows the date.
+    @Test func resetsAfterThisWeekShowTheDate() {
+        #expect(style.resetTime(at: now.addingTimeInterval(6 * 86400 + 11 * 3600 + 59 * 60), now: now) == "Sun 11:59 pm")
+        #expect(style.resetTime(at: now.addingTimeInterval(6 * 86400 + 12 * 3600), now: now) == "Dec 7 12:00 am")
         #expect(style.resets(at: now.addingTimeInterval(34 * 86400), now: now) == "Resets Jan 3 12:00 pm")
+        // From Saturday, Monday is next week even though it is two days away.
+        let saturday = now.addingTimeInterval(5 * 86400)
+        #expect(style.resetTime(at: saturday.addingTimeInterval(86400), now: saturday) == "Tomorrow 12:00 pm")
+        #expect(style.resetTime(at: saturday.addingTimeInterval(2 * 86400), now: saturday) == "Dec 7 12:00 pm")
+        // From Sunday, Monday is tomorrow, not a date.
+        let sunday = now.addingTimeInterval(6 * 86400)
+        #expect(style.resetTime(at: sunday.addingTimeInterval(86400), now: sunday) == "Tomorrow 12:00 pm")
+        #expect(style.resetTime(at: sunday.addingTimeInterval(2 * 86400), now: sunday) == "Dec 8 12:00 pm")
     }
 
     @Test func resetsOnADay() {
         // Sunday 2026-12-06 08:00 UTC
         let sunday = Date(timeIntervalSince1970: 1_796_544_000)
         #expect(style.resets(at: sunday, now: now) == "Resets Sun 8:00 am")
-        #expect(style.resets(at: sunday.addingTimeInterval(14 * 3600 + 20 * 60), now: now) == "Resets Dec 6 10:20 pm")
+        #expect(style.resets(at: sunday.addingTimeInterval(14 * 3600 + 20 * 60), now: now) == "Resets Sun 10:20 pm")
         #expect(style.resets(at: sunday.addingTimeInterval(-0.44), now: now) == "Resets Sun 8:00 am")
     }
 

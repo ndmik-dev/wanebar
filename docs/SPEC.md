@@ -326,8 +326,8 @@ ending left of the tick says it, and the fill colour still means only the
 - Reset: under 6 hours away a countdown, "in 1h 48m" ("in 13m"; minutes
   round up). Otherwise the day and time, rounded to the minute: "Today
   6:29 am", "Tomorrow 2:00 am" (by calendar day in the local time zone),
-  else "Wed 2:45 am"; more than 6 days away the weekday is ambiguous, so the
-  date: "Jan 3 12:00 am". Past → "Resetting…". The CLI and notifications
+  else, within the current Monday-to-Sunday week, "Wed 2:45 am"; after this
+  week's Sunday the date: "Jan 3 12:00 am". Past → "Resetting…". The CLI and notifications
   prefix it: "Resets in 1h 48m", "Resets today 6:29 am". The row tooltip
   always gives the clock time.
 - Money: "$12.34", whole cents rounded down, so a balance never shows

@@ -74,7 +74,7 @@ public struct TextStyle: Sendable {
         return clockTime(date, now: now)
     }
 
-    /// "Today 6:29 am", "Tomorrow 2:00 am", "Wed 2:45 am", or the date more than six days out.
+    /// "Today 6:29 am", "Tomorrow 2:00 am", "Wed 2:45 am" this week, "Dec 21 1:29 am" after it.
     func clockTime(_ date: Date, now: Date) -> String? {
         guard date.timeIntervalSince(now) > 0 else { return nil }
         // Reset times arrive with sub-second jitter (05:59:59.56); show the minute they mean.
@@ -85,8 +85,10 @@ public struct TextStyle: Sendable {
                                            to: calendar.startOfDay(for: minute)).day ?? Int.max
         if days == 0 { return "Today \(time(minute))" }
         if days == 1 { return "Tomorrow \(time(minute))" }
-        // A weekday alone is ambiguous more than six days out.
-        if minute.timeIntervalSince(now) > 6 * 86400 { return "\(format(minute, "MMM d")) \(time(minute))" }
+        // A weekday names a day of this Monday-to-Sunday week; anything later shows the date.
+        let weekday = calendar.component(.weekday, from: now)
+        let daysToSunday = (8 - weekday) % 7
+        if days > daysToSunday { return "\(format(minute, "MMM d")) \(time(minute))" }
         return dayTime(minute)
     }
 
