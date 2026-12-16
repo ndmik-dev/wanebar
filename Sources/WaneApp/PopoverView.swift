@@ -65,10 +65,10 @@ struct PopoverView: View {
         VStack(spacing: 0) {
             header
             VStack(spacing: 6) {
-                ForEach(visibleProviders, id: \.self) { provider in
-                    ProviderBlock(model: model, provider: provider)
+                ForEach(visibleSources, id: \.self) { source in
+                    ProviderBlock(model: model, source: source)
                 }
-                if visibleProviders.isEmpty {
+                if visibleSources.isEmpty {
                     Text("All providers are off. Turn one on in Settings.")
                         .font(.system(size: 12)).foregroundStyle(Palette.secondary(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,8 +90,9 @@ struct PopoverView: View {
         }
     }
 
-    private var visibleProviders: [Provider] {
-        Provider.allCases.filter { model.store.enabled.contains($0) }
+    /// One card per enabled source, in display order (SPEC §2.1, §6.2).
+    private var visibleSources: [SourceID] {
+        model.accounts.sources.filter { model.store.enabled.contains($0) }
     }
 
     private var header: some View {
@@ -158,20 +159,21 @@ struct WindowFit: NSViewRepresentable {
 
 struct ProviderBlock: View {
     let model: AppModel
-    let provider: Provider
+    let source: SourceID
     @Environment(\.colorScheme) private var scheme
 
     private static let fallbackPlan: [Provider: String] = [.gemini: "Antigravity", .opencode: "Go"]
 
-    private var state: ProviderState { model.store.states[provider] ?? ProviderState() }
-    private var stale: Bool { model.store.isStale(provider, at: model.now) }
+    private var provider: Provider { source.provider }
+    private var state: ProviderState { model.store.states[source] ?? ProviderState() }
+    private var stale: Bool { model.store.isStale(source, at: model.now) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 Circle().fill(Palette.dot(provider)).frame(width: 7, height: 7)
                     .opacity(stale || state.lastGood == nil ? 0.4 : 1)
-                Text(provider.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text(scheme))
+                Text(model.accounts.name(source)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text(scheme))
                     .opacity(stale || state.lastGood == nil ? 0.6 : 1)
                 if let plan = state.lastGood?.plan ?? Self.fallbackPlan[provider] {
                     Text(plan).font(.system(size: 11)).foregroundStyle(Palette.secondary(scheme))
@@ -199,7 +201,7 @@ struct ProviderBlock: View {
             if let error = state.error {
                 errorLine(error)
             } else if state.lastGood == nil {
-                Text(model.store.refreshing.contains(provider) ? "Asking \(provider.cliName)…" : "Waiting for the first reading.")
+                Text(model.store.refreshing.contains(source) ? "Asking \(provider.cliName)…" : "Waiting for the first reading.")
                     .font(.system(size: 12)).foregroundStyle(Palette.secondary(scheme))
             }
         }

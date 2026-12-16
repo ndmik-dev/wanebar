@@ -18,18 +18,28 @@ public struct MenuBarModel: Equatable, Sendable {
     public var bars: [GaugeBar]
     public var accessibilityLabel: String
 
-    public init(states: [Provider: ProviderState], enabled: Set<Provider>, stale: Set<Provider>) {
+    /// A provider with several enabled sources keeps one bar: the least left among them, drawn
+    /// as stale when any of them is stale or still unknown (SPEC §6.1).
+    public init(states: [SourceID: ProviderState], enabled: Set<SourceID>, stale: Set<SourceID>,
+                accounts: Accounts = Accounts()) {
         var spoken: [String] = []
         var known = false
         bars = Provider.gauged.map { provider in
-            guard enabled.contains(provider) else { return GaugeBar(level: nil) }
-            guard let tightest = states[provider]?.lastGood?.tightest else {
-                spoken.append("\(provider.name) unknown")
-                return GaugeBar(level: nil)
+            let sources = accounts.sources(of: provider).filter(enabled.contains)
+            var least: Double?
+            var doubtful = false
+            for source in sources {
+                guard let tightest = states[source]?.lastGood?.tightest else {
+                    spoken.append("\(accounts.name(source)) unknown")
+                    doubtful = true
+                    continue
+                }
+                known = true
+                spoken.append("\(accounts.name(source)) \(TextStyle.percent(tightest.remaining))")
+                least = min(least ?? tightest.remaining, tightest.remaining)
+                if stale.contains(source) { doubtful = true }
             }
-            known = true
-            spoken.append("\(provider.name) \(TextStyle.percent(tightest.remaining))")
-            return GaugeBar(level: tightest.remaining, stale: stale.contains(provider))
+            return GaugeBar(level: least, stale: least != nil && doubtful)
         }
         // "left" goes after the last known percentage: "Claude 94%, Codex 58%, Gemini 18% left".
         if let index = spoken.lastIndex(where: { $0.hasSuffix("%") }) { spoken[index] += " left" }

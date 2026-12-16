@@ -43,7 +43,11 @@ let stopSources = [SIGINT, SIGTERM, SIGHUP].map { number in
 }
 
 let pausedBefore = store.load().paused
-let (snapshot, paused) = await Snapshot.fetch([ClaudeProvider(), CodexProvider(), GeminiProvider(), OpenCodeProvider(), VeniceProvider()], paused: pausedBefore)
+let accounts = Accounts.load(from: Paths.standard.accountsFile)
+let (fetched, paused) = await Snapshot.fetch(accounts.providers(), paused: pausedBefore)
+var snapshot = fetched
+snapshot.labels = accounts.extra.isEmpty ? nil
+    : Dictionary(uniqueKeysWithValues: accounts.sources.filter { accounts.label($0) != nil }.map { ($0, accounts.name($0)) })
 let tripped = paused.subtracting(pausedBefore)
 if !tripped.isEmpty {
     // Only the new trips: a pause lifted with `--resume` during this run stays lifted.
@@ -55,7 +59,7 @@ if arguments.contains("--json") {
     let encoder = JSONEncoder.waneCLI
     print(String(decoding: try encoder.encode(snapshot), as: UTF8.self))
 } else {
-    snapshot.lines(style: TextStyle(), now: Date()).forEach { print($0) }
+    snapshot.lines(style: TextStyle(), now: Date(), accounts: accounts).forEach { print($0) }
     for provider in paused.sorted(by: { $0.rawValue < $1.rawValue }) {
         print("\(provider.name) is paused. After checking its CLI settings: wane --resume \(provider.rawValue)")
     }

@@ -153,6 +153,49 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
         try home.install("codex", script: script(reply: #"{"id":2,"error":{"message":"Not logged in. Run codex login."}}"#))
         #expect(await CodexProvider(paths: home.paths, timeout: 5).fetch() == .failure(.signedOut))
     }
+
+    /// A home whose copied token went stale answers 401 (seen 2026-12-16).
+    @Test func unauthorizedIsSignedOut() async throws {
+        let home = try FakeHome()
+        let message = "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized"
+        try home.install("codex", script: script(reply: #"{"id":2,"error":{"message":"\#(message)"}}"#))
+        #expect(await CodexProvider(paths: home.paths, timeout: 5).fetch() == .failure(.signedOut))
+    }
+
+    @Test func defaultSourceRunsWithoutCodexHome() async throws {
+        let home = try FakeHome()
+        let binary = try home.install("codex", script: script(reply: try fixtureLine("codex-rate-limits.json")))
+        let reading = try await CodexProvider(paths: home.paths, timeout: 5).fetch().get()
+        #expect(reading.account == nil)
+        #expect(!home.recorded(binary, "env").contains { $0.hasPrefix("CODEX_HOME=") })
+    }
+
+    @Test func extraAccountRunsWithItsHome() async throws {
+        let home = try FakeHome()
+        let binary = try home.install("codex", script: script(reply: try fixtureLine("codex-rate-limits.json")))
+        try FileManager.default.createDirectory(at: home.root.appendingPathComponent(".codex-personal"), withIntermediateDirectories: true)
+        let account = Account(id: "3fa9c2d1", provider: .codex, label: "Personal", home: "~/.codex-personal")
+        let provider = CodexProvider(account: account, paths: home.paths, timeout: 5)
+        #expect(provider.source == SourceID(.codex, account: "3fa9c2d1"))
+        let reading = try await provider.fetch().get()
+        #expect(reading.source == provider.source)
+        #expect(home.recorded(binary, "env").contains("CODEX_HOME=\(home.root.path)/.codex-personal"))
+    }
+
+    /// A deleted folder never falls back to the default login: the CLI is not started.
+    @Test func missingAccountFolder() async throws {
+        let home = try FakeHome()
+        let binary = try home.install("codex", script: script(reply: try fixtureLine("codex-rate-limits.json")))
+        let account = Account(id: "3fa9c2d1", provider: .codex, label: "Personal", home: "~/.codex-gone")
+        #expect(await CodexProvider(account: account, paths: home.paths, timeout: 5).fetch() == .failure(.accountMissing))
+        #expect(home.recorded(binary, "args").isEmpty)
+    }
+
+    @Test func accountsMakeOneCodexProviderEach() {
+        var accounts = Accounts()
+        accounts.extra = [Account(id: "3fa9c2d1", provider: .codex, label: "Personal", home: "~/.codex-personal")]
+        #expect(accounts.providers().map(\.source) == [.claude, .codex, SourceID(.codex, account: "3fa9c2d1"), .gemini, .opencode, .venice])
+    }
 }
 
 @Suite(.serialized) struct GeminiProviderTests {

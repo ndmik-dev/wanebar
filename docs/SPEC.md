@@ -31,7 +31,8 @@ spec wins.
    through `agy usage`, a subcommand that takes no prompt, and only when the
    CLI is new enough to have it; a post-check pauses Gemini if the answer
    ever reports a turn or tokens (§3.4).
-4. WaneBar writes only inside `~/Library/Application Support/WaneBar/`, its own
+4. WaneBar writes only inside `~/Library/Application Support/WaneBar/` (`state.json`,
+   `accounts.json`, locks), its own
    `UserDefaults`, and the empty per-call working directories of §3.1 under
    `$TMPDIR`, each removed when its call ends. (The debug render of
    `WANE_SAMPLE=1 WANE_RENDER=<dir>` writes only under `/tmp` or `$TMPDIR`
@@ -54,7 +55,8 @@ Provider      = claude | codex | gemini | opencode | venice   (fixed display ord
 WindowKind    = session (5 h) | weekly | monthly | other
 Window        { kind, remaining: 0…1, resetsAt: Date?, duration: TimeInterval? }
 Balance       { usd: Double, diem: Double }      (Venice only; no maximum, never a bar)
-Reading       { provider, plan: String?, windows: [Window], balance: Balance?, fetchedAt: Date }
+Reading       { provider, account: String?, plan: String?, windows: [Window], balance: Balance?, fetchedAt: Date }
+SourceID      { provider, account: String? }   raw "codex", or "codex:<id>" for an extra account
 FetchError    = notInstalled | signedOut | timedOut | exited | malformed
               | noWindows | outdated | guardTripped
 ProviderState { lastGood: Reading?, error: FetchError?, errorAt: Date?, nextAttempt: Date }
@@ -71,12 +73,49 @@ Numbers from a CLI are validated before use: whole-number fields (JSON-RPC
 10⁷ minutes, and match 300 or 10080 exactly to count as session or weekly;
 dates outside 2000–2200 are treated as missing.
 
-Window identity: `provider/kind/durationMinutes`; monthly windows use
-`provider/monthly/month`, since a month is 28 to 31 days. Cycle: `resetsAt` rounded
+Window identity: `source/kind/durationMinutes` (source is the raw
+`SourceID`, so the default source keeps `codex/...`); monthly windows use
+`source/monthly/month`, since a month is 28 to 31 days. Cycle: `resetsAt` rounded
 to the nearest minute (Claude's `resets_at` jitters by fractions of a second
 between calls).
 
 `tightest(reading)` = the window with the lowest `remaining`.
+
+### 2.1 Accounts
+
+A *source* is one login of a provider's CLI. Every provider has its default
+source, the CLI's own home (`account` absent). Codex can have extra
+accounts (owner's request of 2026-12-16), listed in
+`~/Library/Application Support/WaneBar/accounts.json`, which Settings writes
+and the app and the `wane` CLI read:
+
+```
+{ "defaultLabels": { "codex": "Work" },
+  "extra": [ { "id": "3fa9c2d1", "provider": "codex", "label": "Personal",
+               "home": "~/.codex-personal" } ] }
+```
+
+- `id`: 8 lowercase hex characters made by WaneBar; never taken from a CLI.
+- `label`: the owner's name for it, 1–16 letters, digits or spaces,
+  starting with a letter or digit, unique per provider (case-insensitive).
+  Anything else (an email, a path) is rejected, so no account identifier
+  can be shown through it.
+- `home`: the folder passed as `CODEX_HOME`, with `~/` for the home folder.
+  Two sources never share a folder (compared after resolving `~` and
+  symlinks; the default `~/.codex` counts).
+- A missing or unreadable file means no extra accounts; a bad entry is
+  dropped on its own, and so is an entry whose folder another source
+  already uses. Settings saves the file before applying a change; a change
+  that cannot be saved is not applied. The app reads the file at launch: a
+  hand edit takes effect after a relaunch (the CLI reads it on every run). WaneBar never scans for homes and never reads what is
+  inside one.
+- Order: providers in §2 order, the default source first, extras in file
+  order. Name: the provider name while it has one source ("Codex"); with
+  more, the provider name and label ("Codex Personal"; the default source
+  shows its `defaultLabels` entry, or only "Codex" without one).
+- Pauses (§3.4) and the cross-process lock (§1.3) stay per provider: the
+  sources of one provider are asked one after another, each with its own
+  timeout.
 
 ## 3. Sources
 
@@ -103,7 +142,8 @@ and WaneBar asks only the CLI the owner installed.
 
 Environment for every child, nothing inherited: `HOME`, `USER`, `LOGNAME`,
 `LANG=en_US.UTF-8`, `TMPDIR`, `PATH=<binary's directory>:/usr/bin:/bin:/usr/sbin:/sbin`,
-plus the per-provider variables below. Verified on 2026-11-30: all three
+plus the per-provider variables below (`CODEX_HOME` for an extra Codex
+account, §3.3). Verified on 2026-11-30: all three
 calls answer with exactly this environment from an empty directory.
 
 Every child runs in a new empty temporary directory, removed afterwards.
@@ -157,7 +197,16 @@ app-server wire format), one JSON object per line:
 
 Lines without an `id` are notifications (e.g. `remoteControl/status/changed`)
 and are skipped. Timeout 15 s for the whole exchange. An `error` in the
-reply → `exited`, or `signedOut` when its message mentions login or auth.
+reply → `exited`, or `signedOut` when its message mentions login, auth or
+"unauthorized" (a home whose copied token went stale answers
+`401 Unauthorized`, verified 2026-12-16).
+
+An extra account (§2.1) runs the same exchange with `CODEX_HOME=<home>`
+added to the environment; the default source runs without it. Verified
+2026-12-16 with 0.177.4: the same answer format, the plan of the other
+login. A home that is not an existing folder → `accountMissing`
+("Account folder not found. Check it in Settings."), and the CLI is not
+started, so a removed folder never falls back to the default login.
 
 From `result.rateLimits`:
 
@@ -281,14 +330,18 @@ Everything else in the answer (rate limits, tier, epoch) is ignored.
 
 ## 4. Refresh
 
-- One refresh asks the enabled providers concurrently. Default interval
+- One refresh asks the enabled providers concurrently, and the sources of
+  one provider in turn (§2.1). A source removed from `accounts.json` loses
+  its state, its late answer is dropped, and its reading leaves
+  `state.json` on the next write. Default interval
   5 min (setting: 2, 5, 10, 15 min).
 - Also refresh: at launch, on wake from sleep, on ⌘R or the refresh button,
   and when the popover opens and the last attempt is older than 60 s.
 - On quit, in-flight children are terminated (§1.3) before exit.
-- A failure keeps `lastGood` and sets `error`. Retry that provider after 1,
+- A failure keeps `lastGood` and sets `error`. Retry that source after 1,
   2, then 5 min, then at the normal interval.
-- `lastGood` of each provider and the notification ledger (§7) persist in
+- `lastGood` of each source (keyed by its raw `SourceID`, so the default
+  sources keep the keys of earlier builds) and the notification ledger (§7) persist in
   `~/Library/Application Support/WaneBar/state.json`, so the bar is never blank
   after a relaunch. A corrupt file is ignored and replaced; a field that cannot
   be read (another build, an unknown provider) is dropped on its own, so a
@@ -355,6 +408,10 @@ amber for low, red for critical, on the fill and the value.
   fraction and no bar. Each bar: a track at 24% alpha and a fill at full
   alpha whose height is `tightest(reading).remaining` of that provider.
   Minimum visible fill 1.5 pt when remaining > 0.
+- A provider with several enabled sources (§2.1) still has one bar: the
+  least `tightest.remaining` among the sources with a reading, since the
+  question it answers is "is anything running low?". The bar is drawn as
+  stale when any of those sources is stale or has no reading yet.
 - 0% left: the full track, no fill. No reading at all, or disabled: no
   track, only a 1.5 pt stub at the bottom at 24% alpha, so "empty" and
   "unknown" look different. Stale reading: the fill at 50% alpha.
@@ -363,7 +420,8 @@ amber for low, red for critical, on the fill and the value.
   popover; the accessibility label speaks them.
 - No colour, ever.
 - Accessibility label: "WaneBar: Claude 94%, Codex 58%, Gemini 18%, OpenCode
-  82% left, Venice $25.00".
+  82% left, Venice $25.00". With several sources each is named: "Codex Work
+  4%, Codex Personal 99%".
 
 ### 6.2 Popover
 
@@ -375,7 +433,7 @@ semi-transparent or vibrant fills let the desktop show through, washing
 the popover out over a light desktop and muddying it over a dark one. As in the mockup:
 
 - Header: "WaneBar" 12 pt medium secondary, "Updated 2m ago" 11 pt tertiary.
-- One card per enabled provider (radius 9 continuous, fill primary at 5%
+- One card per enabled source, titled with its name (§2.1) (radius 9 continuous, fill primary at 5%
   dark / 3.5% light, 0.5 pt border at 9% / 6%, 11 × 8 pt padding, 6 pt
   apart, 10 pt from the popover edge; no dividers): colour dot (7 pt,
   centred; OpenCode #32ADE6, Venice neutral #8E8E93), name, plan, and a
@@ -420,7 +478,11 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
 Providers: a switch per provider with its source line ("get_usage · no
 tokens", "app-server · no tokens", "agy usage · no tokens", "opencode
 usage limits · no tokens", "api.venice.ai balance · key in Keychain") and
-current status. Behaviour: Refresh every, Notify (20% and 5%
+current status. Under Codex, a row per extra account: switch, label field,
+its folder, status, Remove; then "Add Codex account…", a folder picker that
+shows hidden folders, which adds the account as "Account 2" (or the next
+free number) for the owner to rename. Once Codex has two sources, a label
+field for the default one appears. Behaviour: Refresh every, Notify (20% and 5%
 / 5% only / Off), Launch at login (`SMAppService.mainApp`).
 
 ## 7. Notifications
@@ -437,7 +499,7 @@ reading the fresh one is only a baseline: nothing fires.
   above a threshold to at or below it. Windows are matched by identity, and
   by order when one reading has several windows with the same identity. If one step crosses several (21% → 4%), one notification for
   the lowest; all crossed thresholds are recorded. Title "Gemini weekly at
-  18%", body "Resets Thu 8:00 am." (§5.2).
+  18%" (with the source name: "Codex Personal weekly at 4%"), body "Resets Thu 8:00 am." (§5.2).
 - Back: the cycle changed (new `resetsAt` later than the old one), the old
   cycle had crossed a threshold, and `remaining` is higher than before.
   Title "Codex 5h window is back", body "<actual>% now. It was at 4% before
@@ -464,7 +526,11 @@ time either the app or the CLI opens the state, unless `WaneBar/` exists.
 
 The `wane` CLI: `wane` prints one line per window
 (`Codex  Week  58%  resets Fri 10:20 pm`; Venice: `Venice  USD  $25.00  balance`);
-`wane --json` prints the readings and error codes as JSON;
+`wane --json` prints the readings and error codes as JSON (errors keyed by
+raw `SourceID`; an extra account's reading has `account`, and a `labels`
+map from raw `SourceID` to name appears only when extra accounts exist).
+With extra accounts each line is named: `Codex Personal  Week  99%  ...`.
+The CLI reads `accounts.json` for its sources;
 `wane --resume <provider>` lifts a guard pause. Exit 0 if at least one
 provider answered. Ctrl-C kills the CLIs' process groups at once.
 

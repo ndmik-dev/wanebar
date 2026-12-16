@@ -17,7 +17,7 @@ enum RenderSamples {
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for scene in SampleData.Scene.allCases {
-            SampleData.apply(scene, to: model.store)
+            SampleData.apply(scene, to: model)
             writeGlyph(model.menuBar.bars, to: folder.appendingPathComponent("\(scene)-glyph.png"))
             for scheme in [ColorScheme.dark, .light] {
                 let view = PopoverView(model: model)

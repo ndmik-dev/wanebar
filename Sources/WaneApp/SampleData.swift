@@ -1,11 +1,21 @@
 import Foundation
 import WaneCore
 
-/// `WANE_SAMPLE=1`: the mockup's numbers, no providers, ⌘1…⌘4 switch the scene (plan Task 10).
+/// `WANE_SAMPLE=1`: the mockup's numbers, no providers, ⌘1…⌘5 switch the scene (plan 1 Task 10,
+/// plan 2 Task 7).
 @MainActor
 enum SampleData {
     enum Scene: Int, CaseIterable {
-        case normal = 1, low, staleAndError, empty
+        case normal = 1, low, staleAndError, empty, accounts
+    }
+
+    private static let personal = SourceID(.codex, account: "3fa9c2d1")
+
+    private static var twoCodex: Accounts {
+        var accounts = Accounts()
+        accounts.defaultLabels[.codex] = "Work"
+        accounts.extra = [Account(id: "3fa9c2d1", provider: .codex, label: "Personal", home: "~/.codex-personal")]
+        return accounts
     }
 
     static let now = Date()
@@ -15,11 +25,13 @@ enum SampleData {
     static func store() -> UsageStore {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-sample-\(UUID().uuidString).json")
         let store = UsageStore(providers: [], stateStore: StateStore(url: url), interval: 300, now: { now })
-        apply(.low, to: store)
+        store.loadSample(states(geminiWeek: 0.18), paused: [])
         return store
     }
 
-    static func apply(_ scene: Scene, to store: UsageStore) {
+    static func apply(_ scene: Scene, to model: AppModel) {
+        let store = model.store
+        model.loadSample(scene == .accounts ? twoCodex : Accounts())
         switch scene {
         case .normal: store.loadSample(states(geminiWeek: 0.64), paused: [])
         case .low: store.loadSample(states(geminiWeek: 0.18), paused: [])
@@ -32,6 +44,15 @@ enum SampleData {
             states[.gemini]?.error = .signedOut
             store.loadSample(states, paused: [])
         case .empty: store.loadSample([:], paused: [])
+        case .accounts:
+            var states = states(geminiWeek: 0.64)
+            states[.codex] = ProviderState(lastGood: Reading(provider: .codex, plan: "Team", windows: [
+                window(.session, 0.32, elapsed: 1 - 146.0 / 300), window(.weekly, 0.04, elapsed: 0.37),
+            ], fetchedAt: now.addingTimeInterval(-120)))
+            states[personal] = ProviderState(lastGood: Reading(provider: .codex, account: personal.account, plan: "Plus", windows: [
+                window(.session, 1.0, elapsed: 1 - 291.0 / 300), window(.weekly, 0.99, elapsed: 0.05),
+            ], fetchedAt: now.addingTimeInterval(-120)))
+            store.loadSample(states, paused: [])
         }
     }
 
@@ -41,7 +62,7 @@ enum SampleData {
                       duration: duration)
     }
 
-    private static func states(geminiWeek: Double) -> [Provider: ProviderState] {
+    private static func states(geminiWeek: Double) -> [SourceID: ProviderState] {
         [
             .claude: ProviderState(lastGood: Reading(provider: .claude, plan: "Max", windows: [
                 window(.session, 0.94, elapsed: 1 - 108.0 / 300), window(.weekly, 0.94, elapsed: 0.17),

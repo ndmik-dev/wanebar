@@ -32,6 +32,7 @@ public struct Paths: Sendable {
     var supportFolder: URL { home.appendingPathComponent("Library/Application Support/WaneBar") }
     var lockDirectory: URL { supportFolder.appendingPathComponent("locks") }
     public var stateFile: URL { supportFolder.appendingPathComponent("state.json") }
+    public var accountsFile: URL { supportFolder.appendingPathComponent("accounts.json") }
 
     /// The app used to be called Wane: its folder moves to the new name once, unless the new one
     /// already exists. A failed move leaves both alone; the app then starts from an empty state.
@@ -64,7 +65,41 @@ public struct Paths: Sendable {
 
 public protocol UsageProvider: Sendable {
     var provider: Provider { get }
+    /// Which login this asks; the provider's default home unless it is an extra account.
+    var source: SourceID { get }
     func fetch() async -> Result<Reading, FetchError>
+}
+
+extension UsageProvider {
+    public var source: SourceID { SourceID(provider) }
+}
+
+extension Collection where Element == any UsageProvider {
+    /// Runs `fetch` for every provider concurrently, and the sources of one provider one after
+    /// another (they share its lock, SPEC §2.1). `deliver` sees each answer as it arrives; a source
+    /// waiting its turn starts only if `stillWanted` says so then (it may have been turned off).
+    func fetchAll(isolation: isolated (any Actor)? = #isolation,
+                  stillWanted: (SourceID) -> Bool = { _ in true },
+                  skipped: (SourceID) -> Void = { _ in },
+                  _ deliver: (SourceID, Result<Reading, FetchError>) async -> Void) async {
+        var queues: [Provider: [any UsageProvider]] = [:]
+        for source in self { queues[source.provider, default: []].append(source) }
+        await withTaskGroup(of: (Provider, SourceID, Result<Reading, FetchError>).self) { group in
+            for provider in Array(queues.keys) {
+                let next = queues[provider]!.removeFirst()
+                group.addTask { (provider, next.source, await next.fetch()) }
+            }
+            for await (provider, source, result) in group {
+                await deliver(source, result)
+                while let next = queues[provider]?.first {
+                    queues[provider]?.removeFirst()
+                    guard stillWanted(next.source) else { skipped(next.source); continue }
+                    group.addTask { (provider, next.source, await next.fetch()) }
+                    break
+                }
+            }
+        }
+    }
 }
 
 /// Takes the provider's cross-process lock, runs `body` with a launched child, and always
@@ -153,11 +188,15 @@ public struct ClaudeProvider: UsageProvider {
 
 public struct CodexProvider: UsageProvider {
     public let provider = Provider.codex
+    /// An extra account (SPEC §2.1), asked with `CODEX_HOME`; nil for the CLI's default home.
+    let account: Account?
     var paths: Paths
     var timeout: TimeInterval
     var now: @Sendable () -> Date
 
-    public init(paths: Paths = .standard, timeout: TimeInterval = 15, now: @escaping @Sendable () -> Date = Date.init) {
+    public init(account: Account? = nil, paths: Paths = .standard, timeout: TimeInterval = 15,
+                now: @escaping @Sendable () -> Date = Date.init) {
+        self.account = account
         self.paths = paths
         self.timeout = timeout
         self.now = now
@@ -169,10 +208,22 @@ public struct CodexProvider: UsageProvider {
     static let initialized = #"{"method":"initialized"}"#
     static let read = #"{"id":2,"method":"account/rateLimits/read","params":null}"#
 
+    public var source: SourceID { SourceID(provider, account: account?.id) }
+
     public func fetch() async -> Result<Reading, FetchError> {
         guard let binary = paths.binary("codex") else { return .failure(.notInstalled) }
+        var extra: [String: String] = [:]
+        if let account {
+            // Never fall back to the default login when the folder is gone.
+            let folder = account.folder(userHome: paths.home)
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
+                return .failure(.accountMissing)
+            }
+            extra["CODEX_HOME"] = folder.path
+        }
         let spec = ProcessSpec(executable: binary, arguments: ["app-server", "--stdio"],
-                               environment: paths.environment(for: binary), interactive: true)
+                               environment: paths.environment(for: binary, extra: extra), interactive: true)
         let deadline = Date().addingTimeInterval(timeout)
         return await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard child.send(Self.initialize) else { return .failure(.exited) }
@@ -183,6 +234,11 @@ public struct CodexProvider: UsageProvider {
             guard child.send(Self.initialized), child.send(Self.read) else { return .failure(.exited) }
             return await readUntil(child, until: deadline, { CodexParser.replyId($0) == 2 ? $0 : nil })
                 .flatMap { CodexParser.rateLimits($0, now: now()) }
+                .map { reading in
+                    var reading = reading
+                    reading.account = account?.id
+                    return reading
+                }
         }
     }
 }
@@ -340,5 +396,21 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? {
         nil
+    }
+}
+
+extension Accounts {
+    /// One provider per source, in display order: the default ones and a Codex per extra account.
+    public func providers(paths: Paths = .standard) -> [any UsageProvider] {
+        Provider.allCases.flatMap { provider -> [any UsageProvider] in
+            switch provider {
+            case .claude: [ClaudeProvider(paths: paths)]
+            case .codex: [CodexProvider(paths: paths)]
+                + extra.filter { $0.provider == .codex }.map { CodexProvider(account: $0, paths: paths) }
+            case .gemini: [GeminiProvider(paths: paths)]
+            case .opencode: [OpenCodeProvider(paths: paths)]
+            case .venice: [VeniceProvider()]
+            }
+        }
     }
 }

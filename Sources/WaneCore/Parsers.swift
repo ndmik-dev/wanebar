@@ -51,7 +51,7 @@ enum JSON {
 /// Matches login or authentication failures; the text itself is never stored.
 func mentionsAuth(_ text: String) -> Bool {
     let lower = text.lowercased()
-    return ["login", "log in", "logged in", "authenticat", "sign in", "signed out"].contains { lower.contains($0) }
+    return ["login", "log in", "logged in", "authenticat", "unauthorized", "sign in", "signed out"].contains { lower.contains($0) }
 }
 
 /// A plan name is a short word ("max", "team"); anything else (an email, an id, a slug with

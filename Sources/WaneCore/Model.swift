@@ -74,12 +74,13 @@ public struct Window: Codable, Sendable, Equatable {
         return rounded
     }
 
-    /// Stable across readings: `provider/kind/durationMinutes` (SPEC §2).
-    public func identity(_ provider: Provider) -> String {
+    /// Stable across readings: `source/kind/durationMinutes` (SPEC §2); the default source
+    /// is the bare provider name, as in earlier builds.
+    public func identity(_ source: SourceID) -> String {
         // A month is 28 to 31 days; the cycle length must not change the identity.
-        if kind == .monthly { return "\(provider.rawValue)/monthly/month" }
+        if kind == .monthly { return "\(source.rawValue)/monthly/month" }
         let minutes = duration.flatMap { Int(exactly: ($0 / 60).rounded()) }.map(String.init) ?? "unknown"
-        return "\(provider.rawValue)/\(kind.rawValue)/\(minutes)"
+        return "\(source.rawValue)/\(kind.rawValue)/\(minutes)"
     }
 
     /// `resetsAt` rounded to the nearest minute: Claude's value jitters by fractions of a second.
@@ -102,13 +103,17 @@ public struct Balance: Codable, Sendable, Equatable {
 
 public struct Reading: Codable, Sendable, Equatable {
     public var provider: Provider
+    /// The extra account this reading came from (SPEC §2.1); nil for the CLI's default home.
+    public var account: String?
     public var plan: String?
     public var windows: [Window]
     public var balance: Balance?
     public var fetchedAt: Date
 
-    public init(provider: Provider, plan: String?, windows: [Window], balance: Balance? = nil, fetchedAt: Date) {
+    public init(provider: Provider, account: String? = nil, plan: String?, windows: [Window], balance: Balance? = nil,
+                fetchedAt: Date) {
         self.provider = provider
+        self.account = account
         self.plan = plan
         self.balance = balance
         // Session first, then weekly, monthly, then anything else, whatever order the CLI used.
@@ -118,6 +123,8 @@ public struct Reading: Codable, Sendable, Equatable {
             .map(\.element)
         self.fetchedAt = fetchedAt
     }
+
+    public var source: SourceID { SourceID(provider, account: account) }
 
     /// The window with the least left.
     public var tightest: Window? {
@@ -130,6 +137,8 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
     case guardTripped
     /// The Antigravity CLI predates `agy usage` (1.5.22), or its version cannot be read.
     case outdated
+    /// An extra account's home folder does not exist (SPEC §3.3).
+    case accountMissing
 
     /// Fixed message per code (SPEC §6.2); raw CLI output never reaches the UI.
     public func message(for provider: Provider) -> String {
@@ -146,6 +155,7 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
         case .malformed: return "\(cli) returned something WaneBar cannot read."
         case .noWindows: return "\(cli) reported no limits."
         case .outdated: return "\(cli) is too old to report quota. Update it to 1.5.22 or later."
+        case .accountMissing: return "Account folder not found. Check it in Settings."
         case .guardTripped:
             return "Paused: \(provider.cliName) may have used the model for a quota check. Turn it back on in Settings."
         }

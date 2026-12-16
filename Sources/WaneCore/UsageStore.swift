@@ -13,7 +13,7 @@ public struct ProviderState: Codable, Sendable, Equatable {
     }
 }
 
-/// Holds every provider's state and decides when to ask (SPEC §4).
+/// Holds every source's state and decides when to ask (SPEC §4). Pauses stay per provider.
 @MainActor
 @Observable
 public final class UsageStore {
@@ -21,12 +21,14 @@ public final class UsageStore {
         case launch, wake, manual, popoverOpened, tick
     }
 
-    public private(set) var states: [Provider: ProviderState] = [:]
-    public private(set) var refreshing: Set<Provider> = []
+    public private(set) var states: [SourceID: ProviderState] = [:]
+    public private(set) var refreshing: Set<SourceID> = []
     public private(set) var paused: Set<Provider>
     public private(set) var ledger: NotificationLedger
-    public var enabled: Set<Provider> = Set(Provider.allCases)
+    public var enabled: Set<SourceID> = Set(Provider.allCases.map { SourceID($0) })
     public var interval: TimeInterval
+    /// Names the sources in notifications (SPEC §2.1).
+    public var accounts = Accounts()
 
     /// Called after each fresh reading with the previous one, for notifications.
     public var onReading: ((_ previous: Reading?, _ current: Reading) -> Void)?
@@ -34,7 +36,9 @@ public final class UsageStore {
     /// Pauses this process could not write to the file; they hold here and are written again on each refresh.
     @ObservationIgnored private var unsaved: Set<Provider> = []
 
-    private let providers: [Provider: any UsageProvider]
+    private var providers: [SourceID: any UsageProvider]
+    /// The order sources were given in: the sources of one provider are asked in this order.
+    private var order: [SourceID]
     private let stateStore: StateStore
     private let now: () -> Date
 
@@ -42,16 +46,17 @@ public final class UsageStore {
 
     public init(providers: [any UsageProvider], stateStore: StateStore, interval: TimeInterval,
                 now: @escaping () -> Date = Date.init) {
-        self.providers = Dictionary(uniqueKeysWithValues: providers.map { ($0.provider, $0) })
+        self.providers = Dictionary(providers.map { ($0.source, $0) }) { first, _ in first }
+        order = providers.map(\.source)
         self.stateStore = stateStore
         self.interval = interval
         self.now = now
         let saved = stateStore.load()
         paused = saved.paused
         ledger = saved.ledger
-        for provider in Provider.allCases {
-            states[provider] = ProviderState(lastGood: saved.lastGood[provider])
-            if saved.paused.contains(provider) { states[provider]?.error = .guardTripped }
+        for source in Set(Provider.allCases.map { SourceID($0) } + order) {
+            states[source] = ProviderState(lastGood: saved.lastGood[source])
+            if saved.paused.contains(source.provider) { states[source]?.error = .guardTripped }
         }
     }
 
@@ -62,9 +67,9 @@ public final class UsageStore {
         }
         syncPauses(with: stateStore.load().paused.union(unsaved))
         let time = now()
-        let due = providers.keys.filter { provider in
-            guard enabled.contains(provider), !paused.contains(provider), !refreshing.contains(provider) else { return false }
-            let state = states[provider] ?? ProviderState()
+        let due = order.filter { source in
+            guard enabled.contains(source), !paused.contains(source.provider), !refreshing.contains(source) else { return false }
+            let state = states[source] ?? ProviderState()
             switch reason {
             case .launch, .wake, .manual: return true
             // A clock set back past the last attempt would leave nextAttempt hours ahead.
@@ -77,24 +82,24 @@ public final class UsageStore {
         }
         guard !due.isEmpty else { return }
         refreshing.formUnion(due)
-        for provider in due { states[provider, default: ProviderState()].lastAttempt = time }
+        for source in due { states[source, default: ProviderState()].lastAttempt = time }
 
-        await withTaskGroup(of: (Provider, Result<Reading, FetchError>).self) { group in
-            for provider in due {
-                let source = providers[provider]!
-                group.addTask { (provider, await source.fetch()) }
-            }
-            for await (provider, result) in group {
-                apply(result, to: provider)
-                refreshing.remove(provider)
-            }
+        await due.compactMap { providers[$0] }.fetchAll(
+            stillWanted: { [self] in providers[$0] != nil && enabled.contains($0) && !paused.contains($0.provider) },
+            skipped: { [self] in refreshing.remove($0) }
+        ) { source, result in
+            apply(result, to: source)
+            refreshing.remove(source)
         }
         save()
     }
 
-    private func apply(_ result: Result<Reading, FetchError>, to provider: Provider) {
+    private func apply(_ result: Result<Reading, FetchError>, to source: SourceID) {
+        // An account removed or turned off while it was being asked: its answer has nowhere to go.
+        guard providers[source] != nil, enabled.contains(source) else { return }
+        let provider = source.provider
         let time = now()
-        var state = states[provider] ?? ProviderState()
+        var state = states[source] ?? ProviderState()
         switch result {
         case .success(let reading):
             let previous = state.lastGood
@@ -102,7 +107,7 @@ public final class UsageStore {
             state.error = nil
             state.failures = 0
             state.nextAttempt = time.addingTimeInterval(interval)
-            states[provider] = state
+            states[source] = state
             onReading?(previous, reading)
             return
         case .failure(let error):
@@ -110,7 +115,7 @@ public final class UsageStore {
             state.failures += 1
             let delay = state.failures <= Self.retryDelays.count ? Self.retryDelays[state.failures - 1] : interval
             state.nextAttempt = time.addingTimeInterval(delay)
-            states[provider] = state
+            states[source] = state
             if error.pausesProvider {
                 paused.insert(provider)
                 do { try stateStore.update(now: time) { $0.paused.insert(provider) } } catch { unsaved.insert(provider) }
@@ -126,22 +131,43 @@ public final class UsageStore {
         save()
     }
 
-    /// The file is the record of pauses (the CLI can add or lift one); this mirrors it.
+    /// The file is the record of pauses (the CLI can add or lift one); this mirrors it on every
+    /// source of the provider.
     private func syncPauses(with recorded: Set<Provider>) {
-        for provider in recorded.subtracting(paused) {
-            states[provider, default: ProviderState()].error = .guardTripped
+        let sources = Set(states.keys).union(order)
+        for source in sources where recorded.contains(source.provider) && !paused.contains(source.provider) {
+            states[source, default: ProviderState()].error = .guardTripped
         }
-        for provider in paused.subtracting(recorded) where states[provider]?.error?.pausesProvider == true {
-            states[provider]?.error = nil
-            states[provider]?.failures = 0
-            states[provider]?.nextAttempt = .distantPast
+        for source in sources where paused.contains(source.provider) && !recorded.contains(source.provider)
+            && states[source]?.error?.pausesProvider == true {
+            states[source]?.error = nil
+            states[source]?.failures = 0
+            states[source]?.nextAttempt = .distantPast
         }
         paused = recorded
     }
 
+    /// A new list of sources after the accounts changed. A removed account's state goes, its late
+    /// answer is dropped and its reading leaves the file; a new one starts from what the file has.
+    public func setProviders(_ list: [any UsageProvider]) {
+        providers = Dictionary(list.map { ($0.source, $0) }) { first, _ in first }
+        order = list.map(\.source)
+        let saved = stateStore.load()
+        for source in Array(states.keys) where source.account != nil && providers[source] == nil {
+            states[source] = nil
+            refreshing.remove(source)
+        }
+        for source in order where states[source] == nil {
+            states[source] = ProviderState(lastGood: saved.lastGood[source])
+            if paused.contains(source.provider) { states[source]?.error = .guardTripped }
+        }
+        save()
+    }
+
     /// Notifications due for this step (SPEC §7); record each one only after it was scheduled.
     public func notificationEvents(previous: Reading?, current: Reading, thresholds: [Double]) -> [NotificationEvent] {
-        ledger.events(previous: previous, current: current, thresholds: thresholds, now: now(), style: TextStyle())
+        ledger.events(previous: previous, current: current, thresholds: thresholds, now: now(), style: TextStyle(),
+                      name: accounts.name(current.source))
     }
 
     public func markNotified(_ event: NotificationEvent) {
@@ -171,15 +197,15 @@ public final class UsageStore {
     }
 
     /// Replaces all state with sample data (the app's `WANE_SAMPLE=1` mode); nothing is saved.
-    public func loadSample(_ states: [Provider: ProviderState], paused: Set<Provider>) {
+    public func loadSample(_ states: [SourceID: ProviderState], paused: Set<Provider>) {
         self.states = states
         self.paused = paused
     }
 
     /// Older than twice the interval, and at least 15 minutes (SPEC §4). The UI passes its own
     /// observed clock so the bars dim on time even when nothing else changes.
-    public func isStale(_ provider: Provider, at time: Date? = nil) -> Bool {
-        guard let fetched = states[provider]?.lastGood?.fetchedAt else { return false }
+    public func isStale(_ source: SourceID, at time: Date? = nil) -> Bool {
+        guard let fetched = states[source]?.lastGood?.fetchedAt else { return false }
         let age = (time ?? now()).timeIntervalSince(fetched)
         // A reading from the future means the clock was set back: its age is unknown.
         return age > max(2 * interval, 15 * 60) || age < -60
@@ -196,6 +222,8 @@ public final class UsageStore {
             disk.lastGood.merge(lastGood) { old, new in
                 new.fetchedAt >= old.fetchedAt || old.fetchedAt > time.addingTimeInterval(60) ? new : old
             }
+            // Readings of extra accounts that are gone (removed here or by another process's list).
+            disk.lastGood = disk.lastGood.filter { $0.key.account == nil || providers[$0.key] != nil }
             disk.ledger.fired.merge(ledger.fired) { max($0, $1) }
             merged = disk
         }

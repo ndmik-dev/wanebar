@@ -25,14 +25,15 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
     }
 
     /// Notifications for the step from `previous` to `current`. Nothing without a previous reading.
+    /// `name` is the source's display name ("Codex Personal"); the provider name by default.
     public func events(previous: Reading?, current: Reading, thresholds: [Double], now: Date,
-                       style: TextStyle) -> [NotificationEvent] {
+                       style: TextStyle, name sourceName: String? = nil) -> [NotificationEvent] {
         guard let previous, !thresholds.isEmpty else { return [] }
         var events: [NotificationEvent] = []
         let beforeByID = Dictionary(uniqueKeysWithValues: zip(Self.identities(previous), previous.windows))
         for (id, window) in zip(Self.identities(current), current.windows) {
             guard let before = beforeByID[id] else { continue }
-            let name = "\(current.provider.name) \(Self.windowName(window))"
+            let name = "\(sourceName ?? current.provider.name) \(Self.windowName(window))"
             let cycle = window.cycle.map(String.init) ?? "none"
 
             // A crossing needs a known cycle that has not ended yet; otherwise the two readings
@@ -62,11 +63,11 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
         return events
     }
 
-    /// `provider/kind/duration`, with `#n` for the n-th repeat of the same identity in one reading.
+    /// `source/kind/duration`, with `#n` for the n-th repeat of the same identity in one reading.
     static func identities(_ reading: Reading) -> [String] {
         var seen: [String: Int] = [:]
         return reading.windows.map { window in
-            let base = window.identity(reading.provider)
+            let base = window.identity(reading.source)
             let count = seen[base, default: 0]
             seen[base] = count + 1
             return count == 0 ? base : "\(base)#\(count)"

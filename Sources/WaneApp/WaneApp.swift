@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// ⌘1…⌘4 switch the sample scene; present only with `WANE_SAMPLE=1`.
+/// ⌘1…⌘5 switch the sample scene; present only with `WANE_SAMPLE=1`.
 private struct SampleKeys: View {
     let model: AppModel
 
@@ -62,7 +62,7 @@ private struct SampleKeys: View {
         if model.sample {
             ZStack {
                 ForEach(SampleData.Scene.allCases, id: \.rawValue) { scene in
-                    Button("") { SampleData.apply(scene, to: model.store) }
+                    Button("") { SampleData.apply(scene, to: model) }
                         .keyboardShortcut(KeyEquivalent(Character(String(scene.rawValue))))
                 }
             }

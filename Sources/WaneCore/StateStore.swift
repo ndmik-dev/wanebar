@@ -5,11 +5,12 @@ import Foundation
 public struct PersistedState: Codable, Sendable, Equatable {
     /// Providers stopped by a tripped guard; they stay stopped until the owner resumes them.
     public var paused: Set<Provider> = []
-    /// The last good reading of each provider, so the bar is never blank after a relaunch.
-    public var lastGood: [Provider: Reading] = [:]
+    /// The last good reading of each source, so the bar is never blank after a relaunch. Keyed by
+    /// the raw `SourceID`, so the default sources keep the keys of earlier builds.
+    public var lastGood: [SourceID: Reading] = [:]
     public var ledger = NotificationLedger()
 
-    public init(paused: Set<Provider> = [], lastGood: [Provider: Reading] = [:], ledger: NotificationLedger = NotificationLedger()) {
+    public init(paused: Set<Provider> = [], lastGood: [SourceID: Reading] = [:], ledger: NotificationLedger = NotificationLedger()) {
         self.paused = paused
         self.lastGood = lastGood
         self.ledger = ledger
@@ -23,14 +24,15 @@ public struct PersistedState: Codable, Sendable, Equatable {
         paused = Set(names.compactMap { $0.value.flatMap(Provider.init(rawValue:)) })
         let readings = (try? container.decodeIfPresent([String: Lenient<Reading>].self, forKey: .lastGood)) ?? [:]
         lastGood = Dictionary(uniqueKeysWithValues: readings.compactMap { name, entry in
-            Provider(rawValue: name).flatMap { provider in entry.value.map { (provider, $0) } }
+            // A reading filed under another source's key is not trusted.
+            SourceID(rawValue: name).flatMap { source in entry.value.flatMap { $0.source == source ? (source, $0) : nil } }
         })
         ledger = (try? container.decodeIfPresent(NotificationLedger.self, forKey: .ledger)) ?? NotificationLedger()
     }
 }
 
 /// Any JSON value; `value` is nil when it is not a `T`.
-private struct Lenient<T: Decodable>: Decodable {
+struct Lenient<T: Decodable>: Decodable {
     var value: T?
     init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
@@ -110,10 +112,10 @@ extension Snapshot {
     /// Returns the snapshot and the paused set including any guard that tripped now.
     public static func fetch(_ providers: [any UsageProvider], paused: Set<Provider>) async -> (Snapshot, Set<Provider>) {
         var snapshot = await fetch(providers.filter { !paused.contains($0.provider) })
-        for provider in paused where providers.contains(where: { $0.provider == provider }) {
-            snapshot.errors[provider] = .guardTripped
+        for source in providers.map(\.source) where paused.contains(source.provider) {
+            snapshot.errors[source] = .guardTripped
         }
-        let tripped = snapshot.errors.filter { $0.value.pausesProvider }.map(\.key)
+        let tripped = snapshot.errors.filter { $0.value.pausesProvider }.map(\.key.provider)
         return (snapshot, paused.union(tripped))
     }
 }

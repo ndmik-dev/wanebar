@@ -5,14 +5,16 @@ import Testing
 /// A provider whose answers the test scripts, and which can be held mid-fetch.
 final class ScriptedProvider: UsageProvider, @unchecked Sendable {
     let provider: Provider
+    let source: SourceID
     private let lock = NSLock()
     private var results: [Result<Reading, FetchError>]
     private var gate: CheckedContinuation<Void, Never>?
     private var holding = false
     private var count = 0
 
-    init(_ provider: Provider, _ results: [Result<Reading, FetchError>]) {
+    init(_ provider: Provider, account: String? = nil, _ results: [Result<Reading, FetchError>]) {
         self.provider = provider
+        self.source = SourceID(provider, account: account)
         self.results = results
     }
 

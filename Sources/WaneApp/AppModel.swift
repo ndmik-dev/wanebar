@@ -31,6 +31,8 @@ final class AppModel {
     let store: UsageStore
     let sample: Bool
     var now = Date()
+    /// Extra accounts and labels (SPEC §2.1), kept in `accounts.json` and mirrored to the store.
+    private(set) var accounts: Accounts
 
     // Sample mode never writes the owner's preferences.
     var notifyRule: NotifyRule {
@@ -52,6 +54,7 @@ final class AppModel {
     private(set) var launchAtLoginError: String?
 
     @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let paths = Paths.standard
     @ObservationIgnored private let notifier = Notifier()
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
@@ -65,13 +68,18 @@ final class AppModel {
         let minutes = Self.intervals.contains(saved) ? saved : 5
         intervalMinutes = minutes
         if sample {
+            accounts = Accounts()
             store = SampleData.store()
             now = SampleData.now
         } else {
-            store = UsageStore(providers: [ClaudeProvider(), CodexProvider(), GeminiProvider(), OpenCodeProvider(), VeniceProvider()],
-                               stateStore: .standard, interval: TimeInterval(minutes * 60))
-            let disabled = Set((defaults.stringArray(forKey: "disabledProviders") ?? []).compactMap(Provider.init))
-            store.enabled = Set(Provider.allCases).subtracting(disabled)
+            let accounts = Accounts.load(from: paths.accountsFile)
+            self.accounts = accounts
+            store = UsageStore(providers: accounts.providers(paths: paths), stateStore: .standard,
+                               interval: TimeInterval(minutes * 60))
+            store.accounts = accounts
+            // Raw source ids; the default sources keep the provider names of earlier builds.
+            let disabled = Set((defaults.stringArray(forKey: "disabledProviders") ?? []).compactMap(SourceID.init(rawValue:)))
+            store.enabled = Set(accounts.sources).subtracting(disabled)
             let notifier = notifier
             store.notifications(thresholds: { [weak self] in self?.notifyRule.thresholds ?? [] },
                                 deliver: { await notifier.deliver($0) })
@@ -103,14 +111,75 @@ final class AppModel {
         Task { await store.refresh(reason) }
     }
 
-    func setEnabled(_ provider: Provider, _ on: Bool) {
-        if on { store.enabled.insert(provider) } else { store.enabled.remove(provider) }
-        let disabled = Provider.allCases.filter { !store.enabled.contains($0) }.map(\.rawValue)
-        defaults.set(disabled, forKey: "disabledProviders")
+    func setEnabled(_ source: SourceID, _ on: Bool) {
+        if on { store.enabled.insert(source) } else { store.enabled.remove(source) }
+        saveDisabled()
         if on {
-            if store.paused.contains(provider) { store.resume(provider) }
+            if store.paused.contains(source.provider) { store.resume(source.provider) }
             refresh(.manual)
         }
+    }
+
+    private func saveDisabled() {
+        guard !sample else { return }
+        defaults.set(accounts.sources.filter { !store.enabled.contains($0) }.map(\.rawValue), forKey: "disabledProviders")
+    }
+
+    /// The last change to the accounts that could not be saved; nothing of it was applied.
+    private(set) var accountsError: String?
+
+    /// Adds `folder` as a Codex account; the message to show when it cannot be added.
+    func addAccount(_ folder: URL) -> String? {
+        var next = accounts
+        let account: Account
+        do {
+            account = try next.add(.codex, home: folder, userHome: paths.home)
+        } catch Accounts.AddError.folderInUse {
+            return "That folder is already used by a Codex account."
+        } catch {
+            return "Choose a folder."
+        }
+        guard commit(next) else { return accountsError }
+        store.enabled.insert(account.source)
+        refresh(.manual)
+        return nil
+    }
+
+    func removeAccount(_ source: SourceID) {
+        var next = accounts
+        next.remove(source)
+        guard commit(next) else { return }
+        store.enabled.remove(source)
+        saveDisabled()
+    }
+
+    /// False when the label is refused (SPEC §2.1) or cannot be saved; the field then shows the old one again.
+    func rename(_ source: SourceID, to label: String) -> Bool {
+        var next = accounts
+        guard next.rename(source, to: label) else { return false }
+        return commit(next)
+    }
+
+    /// Saves first and applies only what was saved, so the app, the CLI and the next launch agree.
+    private func commit(_ next: Accounts) -> Bool {
+        if !sample {
+            do { try next.save(to: paths.accountsFile) } catch {
+                accountsError = "Could not save the accounts: \(error.localizedDescription)"
+                return false
+            }
+        }
+        accountsError = nil
+        accounts = next
+        store.accounts = next
+        if !sample { store.setProviders(next.providers(paths: paths)) }
+        return true
+    }
+
+    /// Sample scenes bring their own accounts; nothing is saved.
+    func loadSample(_ accounts: Accounts) {
+        self.accounts = accounts
+        store.accounts = accounts
+        store.enabled = Set(accounts.sources)
     }
 
     /// The login item can change in System Settings; read it again whenever a view shows it.
@@ -134,12 +203,12 @@ final class AppModel {
         refreshLaunchAtLogin()
     }
 
-    var staleProviders: Set<Provider> {
-        Set(Provider.allCases.filter { store.isStale($0, at: now) })
+    var staleSources: Set<SourceID> {
+        Set(store.states.keys.filter { store.isStale($0, at: now) })
     }
 
     var menuBar: MenuBarModel {
-        MenuBarModel(states: store.states, enabled: store.enabled, stale: staleProviders)
+        MenuBarModel(states: store.states, enabled: store.enabled, stale: staleSources, accounts: accounts)
     }
 
     /// The newest reading of any enabled provider.
