@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.2](https://github.com/ndmik-dev/wanebar/releases/tag/v0.2.2) · 2026-12-17
+
+- Settings now warns you when macOS blocks low limit alerts. Open System Settings from the warning to allow notifications.
+- Added regression tests for wake from sleep, network recovery and signing back in.
+
 ## [0.2.1](https://github.com/ndmik-dev/wanebar/releases/tag/v0.2.1) · 2026-12-16
 
 - See plans and provider status together in Settings. Edit Codex labels with the pencil and confirm before removing an account.
