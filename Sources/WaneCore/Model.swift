@@ -140,6 +140,13 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
     /// An extra account's home folder does not exist (SPEC §3.3).
     case accountMissing
 
+    public func retryHint(next: Date, now: Date) -> String? {
+        guard self == .timedOut || self == .exited else { return nil }
+        let minutes = ceil(next.timeIntervalSince(now) / 60)
+        guard minutes > 0 else { return "Temporarily unavailable · retry shortly" }
+        return "Temporarily unavailable · retry in \(Int(minutes)) min"
+    }
+
     /// Fixed message per code (SPEC §6.2); raw CLI output never reaches the UI.
     public func message(for provider: Provider) -> String {
         let cli = provider.cliName.prefix(1).uppercased() + provider.cliName.dropFirst()

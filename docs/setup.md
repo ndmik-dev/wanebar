@@ -1,0 +1,34 @@
+# WaneBar setup
+
+## CLI locations
+
+A GUI app does not inherit your shell `PATH`. WaneBar checks these folders in order:
+
+- `~/.local/bin`
+- `/opt/homebrew/bin`
+- `/usr/local/bin`
+- `~/.opencode/bin`
+- `~/.bun/bin`
+- `~/.volta/bin`
+- `~/.npm-global/bin`
+- `~/.nvm/versions/node/*/bin` (newest Node first)
+
+After installing a CLI, enable it in Settings and press ⌘R in the popover.
+
+## Standalone CLI
+
+To keep it on your PATH, build with `swift build -c release` and copy `.build/release/wane` to `~/.local/bin`.
+
+The app and CLI look for the Venice key in Keychain under the `wane` service first, then `agent-sync`.
+
+## Development
+
+```sh
+swift test
+WANE_SAMPLE=1 swift run WaneApp
+Scripts/package.sh
+```
+
+Sample mode uses fictional readings. Press ⌘1–5 to switch scenes.
+The packaging script verifies the app and creates a local ad-hoc signed ZIP and checksum.
+The archive is specific to the build machine’s architecture and is not notarized.

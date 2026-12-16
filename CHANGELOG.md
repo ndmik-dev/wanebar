@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.1](https://github.com/ndmik-dev/wanebar/releases/tag/v0.2.1) · 2026-12-16
+
+- See plans and provider status together in Settings. Edit Codex labels with the pencil and confirm before removing an account.
+- See a quiet retry countdown after a timeout or CLI exit. Hover for details or open Settings.
+- Preview WaneBar in a six-second demo and find setup instructions directly in the README.
+
 ## [0.2.0](https://github.com/ndmik-dev/wanebar/releases/tag/v0.2.0) · 2026-12-16
 
 - Track several Codex logins. Each gets a card and its own alerts.

@@ -256,17 +256,15 @@ struct ProviderBlock: View {
 
     @ViewBuilder private func errorLine(_ error: FetchError) -> some View {
         let message = error.message(for: provider)
-        let retrying = state.lastGood != nil && !error.pausesProvider
-        let alarming = retrying || error.pausesProvider
-        Text(retrying ? "\(message.dropLast(message.hasSuffix(".") ? 1 : 0)). Retrying at \(TextStyle(timeZone: .current).time(state.nextAttempt))." : message)
+        let hint = error.retryHint(next: state.nextAttempt, now: model.now)
+        let checking = model.store.refreshing.contains(source)
+        Text(hint != nil && checking ? "Retrying…" : (hint ?? message))
             .font(.system(size: 11))
-            .foregroundStyle(alarming ? Palette.error(scheme) : Palette.secondary(scheme))
+            .foregroundStyle(error.pausesProvider ? Palette.error(scheme) : Palette.secondary(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(alarming ? Palette.errorFill(scheme) : Palette.neutralFill(scheme)))
             .padding(.top, state.lastGood == nil ? 0 : 6)
+            .help(message)
     }
 }
 

@@ -452,9 +452,9 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
 - Motion: bars and numbers ease to new values (snappy 0.3 s, numeric text
   transition); the refresh icon spins while a refresh runs. With Reduce
   Motion none of it moves and the icon dims instead.
-- Stale: rows at 65% opacity, pill "47m old". Error with a last reading: red text in a
-  red-tinted box, "<message>. Retrying at 1:15 pm." Error without a reading: the message
-  only. Messages, fixed per code:
+- Stale readings dim to 65% with an age pill. Timeouts and CLI exits show a
+  neutral retry countdown, then “Retrying…” during the check. Hover or open
+  Settings for the full message. A safety pause appears in red. Messages:
   - `notInstalled`: "<CLI> not found."
   - `signedOut`: "Sign in again using <CLI>." (Gemini uses "Run agy to sign in again.")
   - `timedOut`: "<provider> timed out."
@@ -477,15 +477,12 @@ A fresh app install enables detected CLI providers. Venice is opt-in.
 Saved provider choices and existing installations keep their configuration.
 Changing the interval reschedules normal checks and preserves active retry delays.
 
-Providers: a switch per provider with its source line ("get_usage · no
-tokens", "app-server · no tokens", "agy usage · no tokens", "opencode
-usage limits · no tokens", "api.venice.ai balance · key in Keychain") and
-current status. Under Codex, a row per extra account: switch, label field,
-its folder, status, Remove; then "Add Codex account…", a folder picker that
-shows hidden folders, which adds the account as "Account 2" (or the next
-free number) for the owner to rename. Once Codex has two sources, a label
-field for the default one appears. Behaviour: Refresh every, Notify (20% and 5%
-/ 5% only / Off), Launch at login (`SMAppService.mainApp`).
+Providers shows a switch per source, the available plan and any error.
+Paused providers have a Resume button. “Add Codex account…” opens a folder
+picker with hidden folders visible. With multiple accounts, the pencil opens
+the label and home folder for each login. Removing an extra account requires
+confirmation. General controls the refresh interval, low limit alerts (20%
+and 5% / 5% only / Off) and launch at login (`SMAppService.mainApp`).
 
 ## 7. Notifications
 
