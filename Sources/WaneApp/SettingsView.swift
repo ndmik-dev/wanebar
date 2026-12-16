@@ -53,7 +53,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Launch at login")
                         Spacer()
-                        Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: model.setLaunchAtLogin))
+                        Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
                             .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(model.sample)
                     }
                     .padding(.horizontal, 14).frame(height: 44)
