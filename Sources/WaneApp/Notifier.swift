@@ -1,16 +1,25 @@
 import Foundation
+import Observation
 @preconcurrency import UserNotifications
 import WaneCore
 
 /// Delivers ledger events through Notification Center (SPEC §7).
 @MainActor
+@Observable
 final class Notifier {
+    var permissionDenied = false
+
+    func refreshPermission() async {
+        permissionDenied = await center.notificationSettings().authorizationStatus == .denied
+    }
+
     private var center: UNUserNotificationCenter { .current() }
 
     /// Asks once when notifications are on; macOS remembers the answer.
     func requestPermission() {
         Task {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            await refreshPermission()
         }
     }
 

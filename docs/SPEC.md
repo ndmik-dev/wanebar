@@ -483,6 +483,8 @@ picker with hidden folders visible. With multiple accounts, the pencil opens
 the label and home folder for each login. Removing an extra account requires
 confirmation. General controls the refresh interval, low limit alerts (20%
 and 5% / 5% only / Off) and launch at login (`SMAppService.mainApp`).
+When alerts are enabled but macOS denies permission, show a link to System
+Settings below the picker. Recheck on opening Settings and returning to the app.
 
 ## 7. Notifications
 

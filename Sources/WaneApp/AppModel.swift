@@ -55,7 +55,8 @@ final class AppModel {
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let paths = Paths.standard
-    @ObservationIgnored private let notifier = Notifier()
+    let notifier = Notifier()
+    var showNotificationWarning: Bool { notifyRule != .off && notifier.permissionDenied }
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
 

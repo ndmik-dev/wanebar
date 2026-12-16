@@ -49,6 +49,16 @@ struct SettingsView: View {
                         .labelsHidden().fixedSize()
                     }
                     .padding(.horizontal, 14).frame(height: 44)
+                    if model.showNotificationWarning {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bell.slash").accessibilityHidden(true)
+                            Text("Notifications are off in macOS.")
+                            Spacer()
+                            Link("System Settings…", destination: URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.ndmik.wane")!)
+                        }
+                        .font(.callout)
+                        .padding(.horizontal, 14).padding(.bottom, 12)
+                    }
                     Divider().padding(.leading, 14)
                     HStack {
                         Text("Launch at login")
@@ -67,6 +77,13 @@ struct SettingsView: View {
         .frame(width: 440)
         .frame(minHeight: 360, idealHeight: 565, maxHeight: 760)
         .onAppear { model.refreshLaunchAtLogin() }
+        .task {
+            guard !model.sample else { return }
+            await model.notifier.refreshPermission()
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                await model.notifier.refreshPermission()
+            }
+        }
         .alert("Stop tracking this account?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), presenting: removing) { account in
