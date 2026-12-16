@@ -72,14 +72,22 @@ final class AppModel {
             store = SampleData.store()
             now = SampleData.now
         } else {
+            let disk = StateStore.standard
             let accounts = Accounts.load(from: paths.accountsFile)
             self.accounts = accounts
-            store = UsageStore(providers: accounts.providers(paths: paths), stateStore: .standard,
+            store = UsageStore(providers: accounts.providers(paths: paths), stateStore: disk,
                                interval: TimeInterval(minutes * 60))
             store.accounts = accounts
             // Raw source ids; the default sources keep the provider names of earlier builds.
-            let disabled = Set((defaults.stringArray(forKey: "disabledProviders") ?? []).compactMap(SourceID.init(rawValue:)))
-            store.enabled = Set(accounts.sources).subtracting(disabled)
+            if let disabled = defaults.stringArray(forKey: "disabledProviders") {
+                store.enabled = Set(accounts.sources).subtracting(disabled.compactMap(SourceID.init(rawValue:)))
+            } else if !FileManager.default.fileExists(atPath: paths.stateFile.path), accounts.extra.isEmpty {
+                let found = paths.availableProviders
+                store.enabled = Set(accounts.sources.filter { found.contains($0.provider) })
+                saveDisabled()
+            } else {
+                store.enabled = Set(accounts.sources)
+            }
             let notifier = notifier
             store.notifications(thresholds: { [weak self] in self?.notifyRule.thresholds ?? [] },
                                 deliver: { await notifier.deliver($0) })
@@ -88,7 +96,7 @@ final class AppModel {
 
     func start() {
         guard !sample, timer == nil else { return }
-        if notifyRule != .off { notifier.requestPermission() }
+        if notifyRule != .off && !store.enabled.isEmpty { notifier.requestPermission() }
         Task { await store.refresh(.launch) }
         // A light tick: the store decides who is due; the clock keeps "2m ago" honest.
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -112,6 +120,7 @@ final class AppModel {
     }
 
     func setEnabled(_ source: SourceID, _ on: Bool) {
+        if on && store.enabled.isEmpty && notifyRule != .off && !sample { notifier.requestPermission() }
         if on { store.enabled.insert(source) } else { store.enabled.remove(source) }
         saveDisabled()
         if on {
@@ -140,8 +149,7 @@ final class AppModel {
             return "Choose a folder."
         }
         guard commit(next) else { return accountsError }
-        store.enabled.insert(account.source)
-        refresh(.manual)
+        setEnabled(account.source, true)
         return nil
     }
 

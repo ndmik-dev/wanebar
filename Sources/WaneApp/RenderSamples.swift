@@ -20,7 +20,7 @@ enum RenderSamples {
             SampleData.apply(scene, to: model)
             writeGlyph(model.menuBar.bars, to: folder.appendingPathComponent("\(scene)-glyph.png"))
             for scheme in [ColorScheme.dark, .light] {
-                let view = PopoverView(model: model)
+                let view = PopoverView(model: model, rendering: true)
                     .environment(\.colorScheme, scheme)
                 let renderer = ImageRenderer(content: view)
                 renderer.scale = 2

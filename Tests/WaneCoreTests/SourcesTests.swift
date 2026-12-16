@@ -185,7 +185,7 @@ private func tempState() -> StateStore {
         #expect(snapshot.lines(style: utc, now: now, accounts: accounts) == [
             "Codex Work      5h   32%  resets in 2h 26m",
             "Codex Personal  5h  100%  resets in 2h 26m",
-            "Gemini          -      -  Signed out of the Antigravity CLI. Sign in again by running agy.",
+            "Gemini          -      -  Run agy to sign in again.",
         ])
     }
 

@@ -12,14 +12,14 @@ public final class ProviderLock: @unchecked Sendable {
     }
 
     /// Waits for the lock until the deadline; nil if another holder keeps it that long.
-    public static func acquire(_ provider: Provider, in directory: URL, until deadline: Date) async -> ProviderLock? {
+    public static func acquire(_ provider: Provider, in directory: URL, until deadline: DispatchTime) async -> ProviderLock? {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let path = directory.appendingPathComponent("\(provider.rawValue).lock").path
         let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fd >= 0 else { return nil }
         while true {
             if flock(fd, LOCK_EX | LOCK_NB) == 0 { return ProviderLock(fd: fd) }
-            guard errno == EWOULDBLOCK || errno == EINTR, Date() < deadline else { close(fd); return nil }
+            guard errno == EWOULDBLOCK || errno == EINTR, DispatchTime.now() < deadline else { close(fd); return nil }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }

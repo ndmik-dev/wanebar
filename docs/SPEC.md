@@ -32,7 +32,7 @@ spec wins.
    CLI is new enough to have it; a post-check pauses Gemini if the answer
    ever reports a turn or tokens (§3.4).
 4. WaneBar writes only inside `~/Library/Application Support/WaneBar/` (`state.json`,
-   `accounts.json`, locks), its own
+   `state.json.pauses`, `accounts.json`, locks), its own
    `UserDefaults`, and the empty per-call working directories of §3.1 under
    `$TMPDIR`, each removed when its call ends. (The debug render of
    `WANE_SAMPLE=1 WANE_RENDER=<dir>` writes only under `/tmp` or `$TMPDIR`
@@ -343,7 +343,7 @@ Everything else in the answer (rate limits, tier, epoch) is ignored.
 - `lastGood` of each source (keyed by its raw `SourceID`, so the default
   sources keep the keys of earlier builds) and the notification ledger (§7) persist in
   `~/Library/Application Support/WaneBar/state.json`, so the bar is never blank
-  after a relaunch. A corrupt file is ignored and replaced; a field that cannot
+  after a relaunch. Pauses are mirrored in `state.json.pauses` under the same lock. Loading takes the union so a damaged cache cannot lift a mirrored pause. A corrupt cache is replaced on save; a field that cannot
   be read (another build, an unknown provider) is dropped on its own, so a
   pause is never lost with it. The app and the
   CLI change it only under an exclusive lock on `state.lock` next to it
@@ -427,22 +427,21 @@ amber for low, red for critical, on the fill and the value.
 
 `MenuBarExtra` with `.window` style, width 330 pt. Every surface and text
 colour is opaque and set per scheme (background #1E1E1E / #FFFFFF, card
-#29292B / #F5F5F7, track #3D3D40 / #E1E1E6, healthy fill #98989D /
-#8E8E93, secondary text #A1A1A6 / #6E6E73): the translucent material and
+#29292B / #F5F5F7, track #3D3D40 / #E1E1E6, healthy fill #B4B4BC /
+#74747D, secondary text #B8B8C0 / #585860): the translucent material and
 semi-transparent or vibrant fills let the desktop show through, washing
 the popover out over a light desktop and muddying it over a dark one. As in the mockup:
 
-- Header: "WaneBar" 12 pt medium secondary, "Updated 2m ago" 11 pt tertiary.
+- Header: "WaneBar" 12 pt medium secondary, "Updated 2m ago" 11 pt tertiary. Refreshing and incomplete data take precedence over the timestamp. Only the cards scroll when space runs out.
 - One card per enabled source, titled with its name (§2.1) (radius 9 continuous, fill primary at 5%
-  dark / 3.5% light, 0.5 pt border at 9% / 6%, 11 × 8 pt padding, 6 pt
+  dark / 3.5% light, 0.5 pt border at 9% / 6%, 11 × 8 pt padding, 8 pt
   apart, 10 pt from the popover edge; no dividers): colour dot (7 pt,
   centred; OpenCode #32ADE6, Venice neutral #8E8E93), name, plan, and a
-  "Low" pill when its tightest window is low. Header 18 pt, rows 20 pt high,
+  "Low" pill when its tightest window is low. Header 18 pt, rows 21 pt high,
   2 pt apart.
 - A window row is one line on a 286 pt grid: label (38) · bar (flexible)
-  · reset day and time (104, right-aligned, 10.5 pt, §5.2) · percent (40),
-  6 pt gaps. Healthy values stay quiet: fill primary at 52% dark / 40% light
-  (65% with Increased Contrast) on a 6 pt track, percent 12 pt medium at 82%.
+  · reset day and time (110, right-aligned, 11 pt, §5.2) · percent (40),
+  6 pt gaps. Healthy values use the fill above (stronger with Increased Contrast) on a 6 pt track, percent 12 pt medium at 82%.
   Low and critical: full-colour fill and 12.5 pt semibold value (low text
   #A85B00 in light mode for contrast). The pace tick (§5.1) is a 1.5 × 9 pt
   capsule at 85% primary in a 3.5 pt gap cut through track and fill.
@@ -457,10 +456,8 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   red-tinted box, "<message>. Retrying at 1:15 pm." Error without a reading: the message
   only. Messages, fixed per code:
   - `notInstalled`: "<CLI> not found."
-  - `signedOut`: "Signed out of <CLI>. Sign in again from <where>." (Claude
-    and Codex: "the <name> CLI"; Gemini: "Signed out of the Antigravity
-    CLI. Sign in again by running agy.")
-  - `timedOut`: "<CLI> did not answer in time."
+  - `signedOut`: "Sign in again using <CLI>." (Gemini uses "Run agy to sign in again.")
+  - `timedOut`: "<provider> timed out."
   - `exited` / `malformed`: "<CLI> returned an error." / "<CLI> returned
     something WaneBar cannot read."
   - `noWindows`: "<CLI> reported no limits."
@@ -468,12 +465,17 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
     later."
   - `guardTripped`: "Paused: <CLI> may have used the model for a quota
     check. Turn it back on in Settings."
+- Selecting Settings activates the app so the window opens in front.
 - Footer: refresh button (spins while a refresh runs) and a gear menu:
   Launch at login ✓, Settings… (⌘,), Quit WaneBar (⌘Q).
 - Hover on a ticked bar shows "Even spend would leave 43% now."; on the
   reset column, "Resets Sun 8:00 am".
 
 ### 6.3 Settings window
+
+A fresh app install enables detected CLI providers. Venice is opt-in.
+Saved provider choices and existing installations keep their configuration.
+Changing the interval reschedules normal checks and preserves active retry delays.
 
 Providers: a switch per provider with its source line ("get_usage · no
 tokens", "app-server · no tokens", "agy usage · no tokens", "opencode
@@ -522,7 +524,7 @@ The app was called Wane until 2026-12-07. The bundle id, the Keychain service
 permission and the stored Venice key carry over. The old
 `~/Library/Application Support/Wane/` folder is moved to `WaneBar/` the first
 time either the app or the CLI opens the state, unless `WaneBar/` exists.
-`--install` removes the old `/Applications/Wane.app`.
+`--install` stages and verifies the new bundle before stopping WaneBar. A rejected launch restores the previous copy. Legacy `Wane.app` is left untouched.
 
 The `wane` CLI: `wane` prints one line per window
 (`Codex  Week  58%  resets Fri 10:20 pm`; Venice: `Venice  USD  $25.00  balance`);

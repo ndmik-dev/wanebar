@@ -1,66 +1,40 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="112" height="112" alt="WaneBar icon: four vertical level bars on an off-white tile">
+  <img src="docs/images/icon.png" width="84" alt="">
 </p>
 
 <h1 align="center">WaneBar</h1>
 
 <p align="center">
-  AI coding subscription limits, one glance from the macOS menu bar.
-  <br>
-  <sub>macOS 14+ · Swift 6 · MIT</sub>
+  AI coding limits and reset times in your Mac’s menu bar.
   <br><br>
-  <a href="https://github.com/ndmik-dev/wanebar/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ndmik-dev/wanebar/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="#install">Build from source</a> · <a href="#codex-accounts">Codex accounts</a> · <a href="https://ndmik.dev/apps/wanebar/">Website</a>
 </p>
-
-<br>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/popover-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/popover-dark.png">
-    <img src="docs/images/popover-dark.png" width="330" alt="WaneBar popover showing Claude, Codex, Gemini and OpenCode limits and a Venice balance">
+    <img src="docs/images/popover-dark.png" width="330" alt="Codex Work has 4% left this week. Personal has 99%.">
   </picture>
 </p>
 
-<p align="center">
-  <sub>Claude Code · Codex · Gemini (Antigravity) · OpenCode Go · Venice</sub>
-</p>
+Four bars track Claude Code, Codex, Gemini and OpenCode Go. Click to see when each limit resets.
+If the fill stops before the tick, you’ll run out early at this pace.
 
-<br>
-
-## At a glance
-
-- **Menu bar.** Four slim vertical bars, one per subscription, each filled to its tightest window. No colour, no numbers: just whether something is running low.
-- **Popover.** Every window on one line: what is left, when it resets (`in 1h 48m`, `Tomorrow 2:00 am`, `Wed 2:45 am`), and a pace tick showing where even spending would put you now. Fill left of the tick means you are spending faster.
-- **Notifications.** An alert when a window drops to 20% and 5%, and when it comes back after a reset.
-
-## Sources
-
-Other trackers read OAuth tokens and call private endpoints. WaneBar asks only the official CLIs, the same way their own `/usage` screens do, and spends no tokens.
-
-| Provider | Source |
-|---|---|
-| Claude Code | `claude` control request `get_usage` |
-| Codex | `codex app-server` `account/rateLimits/read` |
-| Gemini | Antigravity CLI `agy usage --json` (1.5.22+), which takes no prompt |
-| OpenCode Go | `opencode api --standalone experimental.usage.limits` |
-| Venice | No CLI: one `GET` for the balance, key from Keychain |
-
-Venice is the only network request WaneBar makes itself. No telemetry, no update checks, and no reading OAuth tokens or credential files.
+Get a heads-up at 20% and 5% remaining, then again when a low limit resets.
 
 <details>
-<summary>Model-usage guards and fail-closed checks</summary>
+<summary>See it in action · 6 seconds</summary>
 
-- Antigravity is asked through `agy usage --json` (Antigravity CLI 1.5.22 or later), a subcommand that takes no prompt; an older or unreadable `agy --version` means it is not asked at all.
-- A post-check still requires zero turns and zero tokens in every answer.
-- If the Claude or Antigravity CLI ever reports model usage, WaneBar pauses that provider until you resume it in Settings or with `wane --resume <provider>`.
-- Full rules and source formats live in [docs/SPEC.md](docs/SPEC.md).
+<p align="center">
+  <img src="docs/images/wanebar.gif" width="420" alt="Opening WaneBar from the menu bar to check two Codex accounts and their reset times. Sample data.">
+</p>
 
 </details>
 
 ## Install
 
-Requires macOS 14 or later and a Swift 6 toolchain (Xcode 16 or its command line tools).
+macOS 14+ and Swift 6 (Xcode 16 or newer, or the corresponding command line tools).
 
 ```sh
 git clone https://github.com/ndmik-dev/wanebar.git
@@ -68,12 +42,21 @@ cd wanebar
 Scripts/bundle.sh --install
 ```
 
-`Scripts/bundle.sh --install` builds `WaneBar.app`, installs it into `/Applications`, and starts it.
+The script builds, verifies and opens WaneBar in `/Applications`.
+To update, run `git pull --ff-only` and repeat the last command.
 
-WaneBar tracks whichever of `claude`, `codex`, `agy`, and `opencode` are installed and signed in; the rest show "not found". Settings in the popover toggle providers, refresh interval, notification rules, and launch at login.
+On a fresh install, WaneBar enables the CLIs it finds. Sign in through each CLI.
+For Gemini, use Antigravity CLI 1.5.22 or later. Open the gear menu → Settings to change providers or alerts.
+
+### Codex accounts
+
+Use one Codex home folder per login. In Settings, choose **Add Codex account…**
+and select the other signed-in `CODEX_HOME` folder. Give each account a short label.
+
+Each gets a card. The Codex bar shows whichever account has the least left.
 
 <details>
-<summary>Where WaneBar looks for CLIs</summary>
+<summary>Missing a CLI?</summary>
 
 A GUI app does not inherit your shell `PATH`. WaneBar checks these folders in order:
 
@@ -86,57 +69,58 @@ A GUI app does not inherit your shell `PATH`. WaneBar checks these folders in or
 - `~/.npm-global/bin`
 - `~/.nvm/versions/node/*/bin` (newest Node first)
 
-To install the standalone Antigravity CLI:
-
-```sh
-curl -fsSL https://antigravity.google/cli/install.sh | bash
-```
+After installing a CLI, enable it in Settings and press ⌘R in the popover.
 
 </details>
 
 <details>
-<summary>Venice API key</summary>
+<summary>Optional Venice balance</summary>
 
-Store the key in your macOS Keychain once. You are prompted for it so it never lands in shell history:
+Save your API key in macOS Keychain, then enable Venice in Settings.
 
 ```sh
 security add-generic-password -s wane -a venice -w
 ```
 
+The standalone CLI also checks for a Venice key. Both try the `wane` service first and `agent-sync` second.
+
 </details>
 
-## CLI
+## Privacy
 
-Read the same limits without the menu bar app:
+WaneBar asks the official CLIs for limits without sending prompts or reading OAuth tokens.
+If Claude or Antigravity reports model usage during a check, WaneBar pauses that provider.
+The only direct API request is for the optional Venice balance. No telemetry or update checks.
 
-```sh
-swift run wane                  # one line per window
-swift run wane --json           # JSON output
-swift run wane --resume gemini  # resume a paused provider
-swift run wane --version
-```
+[How the checks work](docs/SPEC.md#3-sources) · [Report a bug](https://github.com/ndmik-dev/wanebar/issues/new?template=bug.yml)
 
-```text
-Claude    5h        77%  resets in 1h 48m
-Codex     Week      34%  resets Thu 12:50 pm
-OpenCode  Month     89%  resets Jan 4 12:00 am
-Venice    USD    $25.00  balance
-```
-
-To keep `wane` on your `PATH`, run `swift build -c release` and copy `.build/release/wane` to `~/.local/bin`.
-
-## Development
+<details>
+<summary>Command line</summary>
 
 ```sh
-swift build
-swift test                       # never starts the real CLIs
-WANE_SAMPLE=1 swift run WaneApp  # run the app on sample data
+swift run wane
+swift run wane --json
+swift run wane --resume gemini
 ```
 
-SwiftPM only, no Xcode project. `WaneCore` holds the model, parsers, process runner, and providers; `WaneApp` is the SwiftUI menu bar app; `wane` is the CLI.
+The CLI checks all configured sources, including those switched off in the app. Provider pauses still apply.
+To keep it on your PATH, build with `swift build -c release` and copy `.build/release/wane` to `~/.local/bin`.
 
-See [PRODUCT.md](PRODUCT.md) for the rationale and [docs/SPEC.md](docs/SPEC.md) for the full specification and hard rules.
+</details>
 
-## License
+<details>
+<summary>Development</summary>
 
-[MIT](LICENSE)
+```sh
+swift test
+WANE_SAMPLE=1 swift run WaneApp
+Scripts/package.sh
+```
+
+Sample mode uses fictional readings. Press ⌘1–5 to switch scenes.
+The packaging script verifies the app and creates a local ad-hoc signed ZIP and checksum.
+The archive is specific to the build machine’s architecture and is not notarized.
+
+</details>
+
+[Changelog](CHANGELOG.md) · [Specification](docs/SPEC.md) · [MIT](LICENSE)

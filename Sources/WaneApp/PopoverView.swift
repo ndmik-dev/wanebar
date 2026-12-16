@@ -44,13 +44,13 @@ enum Palette {
     static func cardBorder(_ s: ColorScheme) -> Color { pick(s, 0x353538, 0xE5E5EA) }
     static func track(_ s: ColorScheme) -> Color { pick(s, 0x3D3D40, 0xE1E1E6) }
     static func healthyFill(_ s: ColorScheme, increased: Bool) -> Color {
-        increased ? pick(s, 0xC7C7CC, 0x636366) : pick(s, 0x98989D, 0x8E8E93)
+        increased ? pick(s, 0xC7C7CC, 0x636366) : pick(s, 0xB4B4BC, 0x74747D)
     }
     static func tick(_ s: ColorScheme) -> Color { pick(s, 0xE5E5EA, 0x3A3A3C) }
     static func text(_ s: ColorScheme) -> Color { pick(s, 0xF2F2F7, 0x1D1D1F) }
     static func quietValue(_ s: ColorScheme) -> Color { pick(s, 0xD1D1D6, 0x3A3A3C) }
-    static func secondary(_ s: ColorScheme) -> Color { pick(s, 0xA1A1A6, 0x6E6E73) }
-    static func tertiary(_ s: ColorScheme) -> Color { pick(s, 0x6E6E73, 0xAEAEB2) }
+    static func secondary(_ s: ColorScheme) -> Color { pick(s, 0xB8B8C0, 0x585860) }
+    static func tertiary(_ s: ColorScheme) -> Color { pick(s, 0xAAAAB3, 0x63636C) }
     static func neutralFill(_ s: ColorScheme) -> Color { pick(s, 0x38383B, 0xE8E8ED) }
     static func lowFill(_ s: ColorScheme) -> Color { pick(s, 0x40341F, 0xF7EBDA) }
     static func errorFill(_ s: ColorScheme) -> Color { pick(s, 0x432826, 0xFBE7E8) }
@@ -58,25 +58,24 @@ enum Palette {
 
 struct PopoverView: View {
     @Bindable var model: AppModel
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            VStack(spacing: 6) {
-                ForEach(visibleSources, id: \.self) { source in
-                    ProviderBlock(model: model, source: source)
+            if rendering {
+                cards.padding(.bottom, 10)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    cards.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { cards }
                 }
-                if visibleSources.isEmpty {
-                    Text("All providers are off. Turn one on in Settings.")
-                        .font(.system(size: 12)).foregroundStyle(Palette.secondary(scheme))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 11).padding(.vertical, 10)
-                }
+                .frame(maxHeight: max(200, (NSScreen.main?.visibleFrame.height ?? 800) - 110))
+                .fixedSize(horizontal: false, vertical: true)
+                footer
             }
-            .padding(.horizontal, 10)
-            footer
         }
         .frame(width: 330)
         .background(GeometryReader { WindowFit(height: $0.size.height).frame(width: 0, height: 0) })
@@ -95,11 +94,33 @@ struct PopoverView: View {
         model.accounts.sources.filter { model.store.enabled.contains($0) }
     }
 
+    // ImageRenderer cannot draw the AppKit-backed menu controls.
+    var rendering = false
+
+    private var cards: some View {
+        VStack(spacing: 8) {
+            ForEach(visibleSources, id: \.self) { source in
+                ProviderBlock(model: model, source: source)
+            }
+            if visibleSources.isEmpty {
+                Text("Choose a provider in Settings to see your limits.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.secondary(scheme))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 11).padding(.vertical, 10)
+            }
+        }
+        .padding(.horizontal, 10)
+    }
+
     private var header: some View {
         HStack {
             Text("WaneBar").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary(scheme))
             Spacer()
-            if let updated = model.updatedAt {
+            if refreshing {
+                Text("Refreshing…").font(.system(size: 11)).foregroundStyle(Palette.tertiary(scheme))
+            } else if visibleSources.contains(where: { model.store.states[$0]?.error != nil || model.store.isStale($0, at: model.now) }) {
+                Text("Some limits unavailable").font(.system(size: 11)).foregroundStyle(Palette.secondary(scheme))
+            } else if let updated = model.updatedAt {
                 Text(TextStyle.updated(updated, now: model.now))
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary(scheme))
             }
@@ -118,17 +139,23 @@ struct PopoverView: View {
                     .frame(width: 26, height: 24)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Refresh limits")
             .keyboardShortcut("r")
             .help(refreshing ? "Refreshing…" : "Refresh now (⌘R)")
 
             Menu {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-                SettingsLink { Text("Settings…") }.keyboardShortcut(",")
+                Button("Settings…") {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openSettings()
+                }
+                .keyboardShortcut(",")
                 Divider()
                 Button("Quit WaneBar") { NSApp.terminate(nil) }.keyboardShortcut("q")
             } label: {
                 Image(systemName: "gearshape").frame(width: 26, height: 24)
             }
+            .accessibilityLabel("WaneBar menu")
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
@@ -178,9 +205,10 @@ struct ProviderBlock: View {
                 if let plan = state.lastGood?.plan ?? Self.fallbackPlan[provider] {
                     Text(plan).font(.system(size: 11)).foregroundStyle(Palette.secondary(scheme))
                 }
-                Spacer()
-                tag
+                Spacer(minLength: 2)
+                tag.layoutPriority(1)
             }
+            .lineLimit(1)
             .frame(height: 18)
             .padding(.bottom, 4)
 
@@ -279,10 +307,10 @@ struct Pill: View {
 /// One line per window (SPEC §6.2): label · bar · reset day and time · percent.
 enum RowGrid {
     static let label: CGFloat = 38
-    static let reset: CGFloat = 104
+    static let reset: CGFloat = 110
     static let value: CGFloat = 40
     static let gap: CGFloat = 6
-    static let height: CGFloat = 20
+    static let height: CGFloat = 21
 }
 
 struct WindowRow: View {
@@ -304,7 +332,7 @@ struct WindowRow: View {
                 .frame(width: RowGrid.label, alignment: .leading)
             bar
             Text(TextStyle().resetTime(at: window.resetsAt, now: now, duration: window.duration) ?? "—")
-                .font(.system(size: 10.5)).monospacedDigit()
+                .font(.system(size: 11)).monospacedDigit()
                 .foregroundStyle(contrast == .increased ? Palette.text(scheme) : Palette.secondary(scheme))
                 .lineLimit(1)
                 .frame(width: RowGrid.reset, alignment: .trailing)

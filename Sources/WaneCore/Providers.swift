@@ -43,6 +43,12 @@ public struct Paths: Sendable {
         try? files.moveItem(at: old, to: supportFolder)
     }
 
+    /// First launch checks executables only. Venice requires explicit opt-in.
+    public var availableProviders: Set<Provider> {
+        let tools: [Provider: String] = [.claude: "claude", .codex: "codex", .gemini: "agy", .opencode: "opencode"]
+        return Set(tools.compactMap { binary($0.value) == nil ? nil : $0.key })
+    }
+
     func binary(_ name: String) -> URL? {
         binaryDirectories.map { $0.appendingPathComponent(name) }
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
@@ -105,7 +111,7 @@ extension Collection where Element == any UsageProvider {
 /// Takes the provider's cross-process lock, runs `body` with a launched child, and always
 /// terminates the child and releases the lock afterwards. Under the lock, a pause recorded by
 /// another process stops the call, and a tripped guard is recorded before anyone else can start.
-private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, until deadline: Date,
+private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, until deadline: DispatchTime,
                        _ body: (ChildProcess) async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
     await withLock(provider, paths: paths, until: deadline) {
         let child: ChildProcess
@@ -117,7 +123,7 @@ private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, 
     }
 }
 
-private func withLock(_ provider: Provider, paths: Paths, until deadline: Date,
+private func withLock(_ provider: Provider, paths: Paths, until deadline: DispatchTime,
                       _ body: () async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
     guard let lock = await ProviderLock.acquire(provider, in: paths.lockDirectory, until: deadline) else {
         return .failure(.timedOut)
@@ -133,7 +139,7 @@ private func withLock(_ provider: Provider, paths: Paths, until deadline: Date,
 }
 
 /// Reads lines until `match` returns a value; nil from `match` skips the line.
-private func readUntil<T>(_ child: ChildProcess, until deadline: Date, _ match: (Data) -> T?) async -> Result<T, FetchError> {
+private func readUntil<T>(_ child: ChildProcess, until deadline: DispatchTime, _ match: (Data) -> T?) async -> Result<T, FetchError> {
     while true {
         switch await child.nextLine(until: deadline) {
         case .line(let line): if let value = match(line) { return .success(value) }
@@ -169,7 +175,7 @@ public struct ClaudeProvider: UsageProvider {
         guard let binary = paths.binary("claude") else { return .failure(.notInstalled) }
         let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
                                environment: paths.environment(for: binary), interactive: true)
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = DispatchTime.now() + timeout
         return await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard child.send(Self.initialize) else { return .failure(.exited) }
             switch await readUntil(child, until: deadline, { ClaudeParser.controlResponse($0, id: "i1") }) {
@@ -224,7 +230,7 @@ public struct CodexProvider: UsageProvider {
         }
         let spec = ProcessSpec(executable: binary, arguments: ["app-server", "--stdio"],
                                environment: paths.environment(for: binary, extra: extra), interactive: true)
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = DispatchTime.now() + timeout
         return await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard child.send(Self.initialize) else { return .failure(.exited) }
             switch await readUntil(child, until: deadline, { CodexParser.replyId($0) == 1 ? $0 : nil }) {
@@ -263,7 +269,7 @@ public struct GeminiProvider: UsageProvider {
     public func fetch() async -> Result<Reading, FetchError> {
         guard let binary = paths.binary("agy") else { return .failure(.notInstalled) }
         let environment = paths.environment(for: binary)
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = DispatchTime.now() + timeout
         // An older CLI has no `usage` subcommand and might read the word as a prompt.
         let check = ProcessSpec(executable: binary, arguments: ["--version"], environment: environment, interactive: false)
         guard let versionChild = try? ChildProcess.launch(check) else { return .failure(.exited) }
@@ -304,7 +310,7 @@ public struct OpenCodeProvider: UsageProvider {
         guard let binary = paths.binary("opencode") else { return .failure(.notInstalled) }
         let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
                                environment: paths.environment(for: binary), interactive: false)
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = DispatchTime.now() + timeout
         return await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard let output = await child.collect(until: deadline) else { return .failure(.timedOut) }
             if output.overflow { return .failure(.malformed) }
@@ -341,7 +347,7 @@ public struct VeniceProvider: UsageProvider {
     }
 
     public func fetch() async -> Result<Reading, FetchError> {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = DispatchTime.now() + timeout
         return await withLock(provider, paths: paths, until: deadline) {
             guard let key = await apiKey(until: deadline) else { return .failure(.notInstalled) }
             guard let (body, status) = await request(key) else { return .failure(.timedOut) }
@@ -350,7 +356,7 @@ public struct VeniceProvider: UsageProvider {
     }
 
     /// The key comes back on the child's stdout; it is never on a command line, logged or stored.
-    func apiKey(until deadline: Date) async -> String? {
+    func apiKey(until deadline: DispatchTime) async -> String? {
         for service in Self.keychainServices {
             let spec = ProcessSpec(executable: security,
                                    arguments: ["find-generic-password", "-s", service, "-a", "venice", "-w"],
@@ -367,8 +373,8 @@ public struct VeniceProvider: UsageProvider {
 
     /// The one network request WaneBar makes itself (SPEC §1.2): no cookies, no cache, no redirects,
     /// at most 1 MB read, nothing stored.
-    static func get(_ key: String, timeout: TimeInterval) async -> (Data, Int)? {
-        let configuration = URLSessionConfiguration.ephemeral
+    static func get(_ key: String, timeout: TimeInterval,
+                    configuration: URLSessionConfiguration = .ephemeral) async -> (Data, Int)? {
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout
         configuration.urlCache = nil

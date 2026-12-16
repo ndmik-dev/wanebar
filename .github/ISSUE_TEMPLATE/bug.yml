@@ -1,0 +1,26 @@
+name: Bug report
+description: Something looks wrong in WaneBar or the wane CLI.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Leave out tokens, email addresses, account labels and paths.
+        Please avoid raw CLI output and unredacted screenshots.
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What happened?
+      description: Include what you expected and the steps to reproduce it.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: WaneBar and macOS versions
+      placeholder: WaneBar 0.2.0, macOS 15.5
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Affected provider and CLI version, if relevant

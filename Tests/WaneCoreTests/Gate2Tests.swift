@@ -51,21 +51,21 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
 @Suite(.serialized) struct ProviderLockTests {
     @Test func secondHolderWaitsThenTimesOut() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wane-locks-\(UUID().uuidString)")
-        let first = try #require(await ProviderLock.acquire(.gemini, in: dir, until: Date().addingTimeInterval(1)))
+        let first = try #require(await ProviderLock.acquire(.gemini, in: dir, until: .now() + 1))
         let started = Date()
-        let second = await ProviderLock.acquire(.gemini, in: dir, until: Date().addingTimeInterval(0.4))
+        let second = await ProviderLock.acquire(.gemini, in: dir, until: .now() + 0.4)
         #expect(second == nil)
         #expect(Date().timeIntervalSince(started) >= 0.35)
         // Another provider is independent.
-        #expect(await ProviderLock.acquire(.codex, in: dir, until: Date().addingTimeInterval(0.2)) != nil)
+        #expect(await ProviderLock.acquire(.codex, in: dir, until: .now() + 0.2) != nil)
         first.release()
-        #expect(await ProviderLock.acquire(.gemini, in: dir, until: Date().addingTimeInterval(0.4)) != nil)
+        #expect(await ProviderLock.acquire(.gemini, in: dir, until: .now() + 0.4) != nil)
     }
 
     @Test func providerWaitsForAnotherProcessHoldingTheLock() async throws {
         let home = try FakeHome()
         try home.install("claude", script: "touch \"$0.ran\"\nsleep 30\n")
-        let lock = try #require(await ProviderLock.acquire(.claude, in: home.paths.lockDirectory, until: Date().addingTimeInterval(1)))
+        let lock = try #require(await ProviderLock.acquire(.claude, in: home.paths.lockDirectory, until: .now() + 1))
         #expect(await ClaudeProvider(paths: home.paths, timeout: 0.5).fetch() == .failure(.timedOut))
         #expect(!FileManager.default.fileExists(atPath: home.bin.appendingPathComponent("claude.ran").path))
         lock.release()

@@ -12,9 +12,9 @@ import Testing
         let snapshot = Snapshot(readings: [reading], errors: [.gemini: .signedOut, .claude: .timedOut])
         let lines = snapshot.lines(style: TextStyle(timeZone: TimeZone(identifier: "UTC")!), now: now)
         #expect(lines == [
-            "Claude  -     -  The Claude CLI did not answer in time.",
+            "Claude  -     -  Claude timed out.",
             "Codex   5h  92%  resets in 2h 26m",
-            "Gemini  -     -  Signed out of the Antigravity CLI. Sign in again by running agy.",
+            "Gemini  -     -  Run agy to sign in again.",
         ])
     }
 

@@ -50,10 +50,17 @@ public struct StateStore: Sendable {
         return StateStore(url: paths.stateFile)
     }
 
-    /// A missing or unreadable file is an empty state; it is replaced on the next save.
+    public func save(_ state: PersistedState) throws {
+        try update { $0 = state }
+    }
+
+    private var pauseFile: URL { url.appendingPathExtension("pauses") }
+
     public func load() -> PersistedState {
-        guard let data = try? Data(contentsOf: url),
-              let state = try? JSONDecoder.wane.decode(PersistedState.self, from: data) else { return PersistedState() }
+        var state = (try? JSONDecoder.wane.decode(PersistedState.self, from: Data(contentsOf: url))) ?? PersistedState()
+        if let backup = try? JSONDecoder().decode(Set<Provider>.self, from: Data(contentsOf: pauseFile)) {
+            state.paused.formUnion(backup)
+        }
         return state
     }
 
@@ -70,14 +77,18 @@ public struct StateStore: Sendable {
         }
         defer { flock(fd, LOCK_UN) }
         var state = load()
+        let previous = state.paused
         try body(&state)
         state.ledger.prune(now: now)
-        try save(state)
-    }
-
-    public func save(_ state: PersistedState) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // A crash between writes may leave a pause in force, but must never release one.
+        let guarded = previous.union(state.paused)
+        if !guarded.isEmpty {
+            try JSONEncoder().encode(guarded).write(to: pauseFile, options: .atomic)
+        }
         try JSONEncoder.wane.encode(state).write(to: url, options: .atomic)
+        if guarded != state.paused {
+            try JSONEncoder().encode(state.paused).write(to: pauseFile, options: .atomic)
+        }
     }
 }
 

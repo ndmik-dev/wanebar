@@ -26,13 +26,20 @@ public final class UsageStore {
     public private(set) var paused: Set<Provider>
     public private(set) var ledger: NotificationLedger
     public var enabled: Set<SourceID> = Set(Provider.allCases.map { SourceID($0) })
-    public var interval: TimeInterval
+    public var interval: TimeInterval {
+        didSet {
+            for (source, state) in states where state.lastAttempt != nil && !paused.contains(source.provider) {
+                guard state.failures == 0 || state.failures > Self.retryDelays.count else { continue }
+                states[source]?.nextAttempt = state.nextAttempt.addingTimeInterval(interval - oldValue)
+            }
+        }
+    }
     /// Names the sources in notifications (SPEC §2.1).
     public var accounts = Accounts()
 
     /// Called after each fresh reading with the previous one, for notifications.
     public var onReading: ((_ previous: Reading?, _ current: Reading) -> Void)?
-    @ObservationIgnored private var deliveries: [Task<Void, Never>] = []
+    @ObservationIgnored private var deliveries: [UUID: Task<Void, Never>] = [:]
     /// Pauses this process could not write to the file; they hold here and are written again on each refresh.
     @ObservationIgnored private var unsaved: Set<Provider> = []
 
@@ -125,8 +132,8 @@ public final class UsageStore {
     }
 
     public func resume(_ provider: Provider) {
-        unsaved.remove(provider)
         try? stateStore.update(now: now()) { $0.paused.remove(provider) }
+        unsaved.remove(provider)
         syncPauses(with: paused.subtracting([provider]))
         save()
     }
@@ -182,17 +189,18 @@ public final class UsageStore {
         onReading = { [weak self] previous, current in
             guard let self else { return }
             for event in self.notificationEvents(previous: previous, current: current, thresholds: thresholds()) {
-                self.deliveries.append(Task { @MainActor [weak self] in
+                let id = UUID()
+                self.deliveries[id] = Task { @MainActor [weak self] in
                     if await deliver(event) { self?.markNotified(event) }
-                })
+                    self?.deliveries[id] = nil
+                }
             }
         }
     }
 
     /// Waits for notifications handed to `deliver` so far (tests).
     public func settleNotifications() async {
-        let pending = deliveries
-        deliveries = []
+        let pending = deliveries.values
         for task in pending { await task.value }
     }
 

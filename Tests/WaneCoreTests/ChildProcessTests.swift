@@ -27,7 +27,7 @@ func groupIsGone(_ group: pid_t) async -> Bool {
     return false
 }
 
-private func soon(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(seconds) }
+private func soon(_ seconds: TimeInterval) -> DispatchTime { .now() + seconds }
 
 @Suite(.serialized) struct ChildProcessTests {
     /// The app and `wane` ignore SIGTERM to handle it themselves; a CLI must still get the default.
@@ -174,7 +174,7 @@ private func soon(_ seconds: TimeInterval) -> Date { Date().addingTimeInterval(s
         var result = LineEvent.eof
         repeat { result = await child.nextLine(until: deadline) } while result != .timedOut && result != .eof
         #expect(result == .timedOut)
-        #expect(Date().timeIntervalSince(deadline) < 1)
+        #expect(DispatchTime.now() < deadline + 1)
         await child.terminate(grace: 0.3)
         #expect(await groupIsGone(child.processGroup))
     }

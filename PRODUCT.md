@@ -31,8 +31,6 @@ OpenCode Go), when each window resets, and the Venice API balance.
   has no CLI); no telemetry, no reading credential files.
 - No Dock icon, no window that stays open.
 
-## Owner
+## Platform
 
-Personal tool on one Mac (Apple Silicon, macOS 27, target macOS 14+).
-English interface. May be published on GitHub later; nothing in it may
-depend on the owner's name or account.
+macOS 14+, English interface. The app works without a WaneBar account.

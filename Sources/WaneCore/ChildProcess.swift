@@ -91,7 +91,15 @@ public final class ChildProcess: @unchecked Sendable {
         }
         posix_spawn_file_actions_adddup2(&actions, stdoutPipe[1], 1)
         posix_spawn_file_actions_adddup2(&actions, stderrPipe[1], 2)
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            posix_spawn_file_actions_addchdir(&actions, cwd.path)
+        } else {
+            posix_spawn_file_actions_addchdir_np(&actions, cwd.path)
+        }
+        #else
         posix_spawn_file_actions_addchdir_np(&actions, cwd.path)
+        #endif
 
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
@@ -229,9 +237,9 @@ public final class ChildProcess: @unchecked Sendable {
     }
 
     /// The next complete stdout line, `.eof` once stdout closed, or `.timedOut` at the deadline.
-    public func nextLine(until deadline: Date) async -> LineEvent {
+    public func nextLine(until deadline: DispatchTime) async -> LineEvent {
         await withCheckedContinuation { continuation in
-            if Date() >= deadline {
+            if DispatchTime.now() >= deadline {
                 continuation.resume(returning: .timedOut)
                 return
             }
@@ -251,7 +259,7 @@ public final class ChildProcess: @unchecked Sendable {
             let id = waiterSerial
             lineWaiter = (id, continuation)
             lock.unlock()
-            timers.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) { [weak self] in
+            timers.asyncAfter(deadline: deadline) { [weak self] in
                 guard let self else { return }
                 self.lock.lock()
                 guard let waiter = self.lineWaiter, waiter.id == id else { self.lock.unlock(); return }
@@ -289,11 +297,11 @@ public final class ChildProcess: @unchecked Sendable {
     }
 
     /// Waits for the child to exit (or the deadline), then returns all stdout. Nil on timeout.
-    public func collect(until deadline: Date) async -> Collected? {
+    public func collect(until deadline: DispatchTime) async -> Collected? {
         guard await waitForExit(until: deadline) else { return nil }
         // Give the readers a moment to drain what the child wrote just before exiting.
-        let drainUntil = Date().addingTimeInterval(0.3)
-        while Date() < drainUntil {
+        let drainUntil = DispatchTime.now() + 0.3
+        while DispatchTime.now() < drainUntil {
             if lock.withLock({ stdoutClosed }) { break }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -309,14 +317,14 @@ public final class ChildProcess: @unchecked Sendable {
     }
 
     /// True if the child exited before the deadline.
-    public func waitForExit(until deadline: Date) async -> Bool {
+    public func waitForExit(until deadline: DispatchTime) async -> Bool {
         let exited: Bool = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             lock.lock()
             if exitStatus != nil { lock.unlock(); continuation.resume(returning: true); return }
             let box = OnceBox(continuation)
             exitWaiters.append(box)
             lock.unlock()
-            timers.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) { box.resume(false) }
+            timers.asyncAfter(deadline: deadline) { box.resume(false) }
         }
         return exited
     }
@@ -359,9 +367,9 @@ public final class ChildProcess: @unchecked Sendable {
         waiter?.resume(returning: .eof)
         if fd >= 0 { close(fd) }
 
-        if !(await waitForExit(until: Date())) {
+        if !(await waitForExit(until: .now())) {
             kill(-processGroup, SIGTERM)
-            if !(await waitForExit(until: Date().addingTimeInterval(grace))) {
+            if !(await waitForExit(until: .now() + grace)) {
                 kill(-processGroup, SIGKILL)
                 queue.sync { reap(blocking: true) }
             }

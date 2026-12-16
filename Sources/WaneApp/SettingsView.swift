@@ -11,7 +11,7 @@ struct SettingsView: View {
         Form {
             Section("Providers") {
                 ForEach(Provider.allCases, id: \.self) { provider in
-                    sourceRow(SourceID(provider), title: provider.name)
+                    sourceRow(SourceID(provider), title: model.accounts.name(SourceID(provider)))
                     if Accounts.supportsExtra(provider) { accounts(of: provider) }
                 }
             }
@@ -31,7 +31,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .onAppear { model.refreshLaunchAtLogin() }
         .frame(width: 420)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: 400, idealHeight: 580, maxHeight: 720)
     }
 
     private func sourceRow(_ source: SourceID, title: String) -> some View {
@@ -47,7 +47,7 @@ struct SettingsView: View {
     @ViewBuilder private func accounts(of provider: Provider) -> some View {
         let extras = model.accounts.extra.filter { $0.provider == provider }
         if !extras.isEmpty {
-            LabeledContent("Default account") {
+            LabeledContent("Default label") {
                 LabelField(label: model.accounts.label(SourceID(provider)) ?? "", placeholder: "Label") {
                     model.rename(SourceID(provider), to: $0)
                 }
@@ -61,17 +61,22 @@ struct SettingsView: View {
                         .frame(width: 140)
                     Spacer()
                     Button("Remove") { model.removeAccount(account.source) }
+                        .help("Stop tracking this account. Its folder stays on disk.")
                     Toggle("", isOn: Binding(get: { model.store.enabled.contains(account.source) },
                                              set: { model.setEnabled(account.source, $0) }))
                         .labelsHidden()
+                        .accessibilityLabel(model.accounts.name(account.source))
                 }
-                Text("\(account.home) · \(status(account.source))").font(.caption).foregroundStyle(.secondary)
+                Text(status(account.source)).font(.caption).foregroundStyle(.secondary)
+                Text(account.home).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).help(account.home)
+                    .privacySensitive()
             }
             .padding(.leading, 16)
         }
         VStack(alignment: .leading, spacing: 2) {
             Button("Add \(provider.name) account…") { chooseFolder(provider) }
-            Text("A \(provider.name) home folder (CODEX_HOME) signed in to another account.")
+            Text("Choose the signed-in CODEX_HOME folder for your other account.")
                 .font(.caption).foregroundStyle(.secondary)
             if let error = addError ?? model.accountsError {
                 Text(error).font(.caption).foregroundStyle(.red)
@@ -122,6 +127,8 @@ private struct LabelField: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             TextField(placeholder, text: $text)
+                .labelsHidden()
+                .accessibilityLabel("Account label")
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit(commit)

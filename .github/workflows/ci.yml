@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,3 +18,11 @@ jobs:
       - run: swift --version
       - run: swift build
       - run: swift test
+      - run: Scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: WaneBar-local-test
+          path: dist/WaneBar-*-adhoc.zip*
+          if-no-files-found: error
+          retention-days: 7

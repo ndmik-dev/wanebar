@@ -61,6 +61,42 @@ private func tempStore() -> StateStore {
         UsageStore(providers: providers, stateStore: state, interval: 300, now: { clock.now })
     }
 
+    @Test func corruptCacheKeepsThePauseUntilResume() async throws {
+        let disk = tempStore()
+        try disk.update { $0.paused.insert(.gemini) }
+        try Data("{".utf8).write(to: disk.url)
+        let fake = ScriptedProvider(.gemini, [.failure(.signedOut)])
+        let store = makeStore([fake], clock: Clock(), state: disk)
+        await store.refresh(.manual)
+        #expect(fake.calls == 0)
+        #expect(store.paused == [.gemini])
+        store.resume(.gemini)
+        #expect(disk.load().paused.isEmpty)
+        await store.refresh(.manual)
+        #expect(fake.calls == 1)
+    }
+
+    @Test func intervalChangePreservesRetryAndReschedulesSuccess() async {
+        let clock = Clock()
+        let ok = ScriptedProvider(.codex, [reading(.codex, 0.7, at: clock.now)])
+        let retry = ScriptedProvider(.claude, [.failure(.timedOut)])
+        let store = makeStore([ok, retry], clock: clock)
+        store.interval = 900
+        await store.refresh(.launch)
+        store.interval = 120
+        clock.advance(60)
+        await store.refresh(.tick)
+        #expect(retry.calls == 2)
+        #expect(ok.calls == 1)
+        clock.advance(60)
+        await store.refresh(.tick)
+        #expect(ok.calls == 2)
+        store.interval = 900
+        clock.advance(130)
+        await store.refresh(.tick)
+        #expect(ok.calls == 2)
+    }
+
     @Test func failureKeepsLastGoodAndOthersStillAnswer() async {
         let clock = Clock()
         let claude = ScriptedProvider(.claude, [reading(.claude, 0.9, at: clock.now), .failure(.timedOut)])

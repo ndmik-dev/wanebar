@@ -148,9 +148,9 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
         case .notInstalled: return "\(cli) not found."
         case .signedOut where provider == .venice: return "Venice did not accept the API key."
         case .signedOut:
-            if provider == .gemini { return "Signed out of the Antigravity CLI. Sign in again by running agy." }
-            return "Signed out of \(provider.cliName). Sign in again from \(provider.cliName)."
-        case .timedOut: return "\(cli) did not answer in time."
+            if provider == .gemini { return "Run agy to sign in again." }
+            return "Sign in again using \(provider.cliName)."
+        case .timedOut: return "\(provider.name) timed out."
         case .exited: return "\(cli) returned an error."
         case .malformed: return "\(cli) returned something WaneBar cannot read."
         case .noWindows: return "\(cli) reported no limits."
