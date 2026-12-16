@@ -45,9 +45,9 @@ final class Clock {
 }
 
 @MainActor
-private func reading(_ provider: Provider, _ remaining: Double, at date: Date) -> Result<Reading, FetchError> {
+private func reading(_ provider: Provider, _ remaining: Double, at date: Date, reset: Date? = nil) -> Result<Reading, FetchError> {
     .success(Reading(provider: provider, plan: nil, windows: [
-        Window(kind: .weekly, remaining: remaining, resetsAt: date.addingTimeInterval(86400), duration: 7 * 86400),
+        Window(kind: .weekly, remaining: remaining, resetsAt: reset ?? date.addingTimeInterval(86400), duration: 7 * 86400),
     ], fetchedAt: date))
 }
 
@@ -109,6 +109,71 @@ private func tempStore() -> StateStore {
         #expect(store.states[.claude]?.error == .timedOut)
         #expect(store.states[.codex]?.error == nil)
         #expect(store.states[.codex]?.lastGood != nil)
+    }
+
+    @Test func wakeRefreshesEarlyButSkipsPausedAndDisabledSources() async {
+        let clock = Clock()
+        let active = ScriptedProvider(.codex, [
+            reading(.codex, 0.8, at: clock.now),
+            reading(.codex, 0.7, at: clock.now.addingTimeInterval(30)),
+            reading(.codex, 0.6, at: clock.now.addingTimeInterval(30 + 8 * 3600)),
+        ])
+        let paused = ScriptedProvider(.claude, [.failure(.guardTripped)])
+        let disabled = ScriptedProvider(.gemini, [.failure(.exited)])
+        let store = makeStore([active, paused, disabled], clock: clock)
+        store.enabled.remove(.gemini)
+        await store.refresh(.launch)
+        clock.advance(30)
+        await store.refresh(.wake)
+        clock.advance(8 * 3600)
+        #expect(store.isStale(.codex))
+        await store.refresh(.wake)
+        #expect(active.calls == 3)
+        #expect(!store.isStale(.codex))
+        #expect(paused.calls == 1)
+        #expect(disabled.calls == 0)
+    }
+
+    @Test func offlineAtWakeRecoversAndAlertsOnce() async {
+        let clock = Clock()
+        let initial = reading(.gemini, 0.25, at: clock.now)
+        let low = reading(.gemini, 0.18, at: clock.now.addingTimeInterval(70), reset: clock.now.addingTimeInterval(86400))
+        let provider = ScriptedProvider(.gemini, [initial, .failure(.timedOut), low])
+        let store = makeStore([provider], clock: clock)
+        var events: [NotificationEvent] = []
+        store.notifications(thresholds: { [0.2, 0.05] }, deliver: { events.append($0); return true })
+        await store.refresh(.launch)
+        clock.advance(10)
+        await store.refresh(.wake)
+        #expect(store.states[.gemini]?.lastGood?.windows.first?.remaining == 0.25)
+        #expect(store.states[.gemini]?.error == .timedOut)
+        clock.advance(59)
+        await store.refresh(.tick)
+        await store.settleNotifications()
+        #expect(provider.calls == 2)
+        #expect(events.isEmpty)
+        clock.advance(1)
+        await store.refresh(.tick)
+        await store.settleNotifications()
+        #expect(store.states[.gemini]?.error == nil)
+        #expect(store.states[.gemini]?.failures == 0)
+        #expect(store.states[.gemini]?.nextAttempt == clock.now.addingTimeInterval(300))
+        #expect(events.count == 1)
+        await store.refresh(.wake)
+        await store.settleNotifications()
+        #expect(events.count == 1)
+    }
+
+    @Test func signInRecoversWithoutRestart() async {
+        let clock = Clock()
+        let provider = ScriptedProvider(.codex, [.failure(.signedOut), reading(.codex, 0.7, at: clock.now)])
+        let store = makeStore([provider], clock: clock)
+        await store.refresh(.launch)
+        #expect(store.states[.codex]?.error == .signedOut)
+        #expect(store.paused.isEmpty)
+        await store.refresh(.manual)
+        #expect(store.states[.codex]?.error == nil)
+        #expect(store.states[.codex]?.lastGood?.windows.first?.remaining == 0.7)
     }
 
     @Test func backoffAfterFailures() async {
