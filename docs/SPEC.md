@@ -84,8 +84,8 @@ between calls).
 ### 2.1 Accounts
 
 A *source* is one login of a provider's CLI. Every provider has its default
-source, the CLI's own home (`account` absent). Codex can have extra
-accounts (owner's request of 2026-12-16), listed in
+source, the CLI's own home (`account` absent). Claude, Codex and OpenCode
+can have extra profiles listed in
 `~/Library/Application Support/WaneBar/accounts.json`, which Settings writes
 and the app and the `wane` CLI read:
 
@@ -100,15 +100,17 @@ and the app and the `wane` CLI read:
   starting with a letter or digit, unique per provider (case-insensitive).
   Anything else (an email, a path) is rejected, so no account identifier
   can be shown through it.
-- `home`: the folder passed as `CODEX_HOME`, with `~/` for the home folder.
-  Two sources never share a folder (compared after resolving `~` and
-  symlinks; the default `~/.codex` counts).
+- `home`: the profile folder. The child receives `CLAUDE_CONFIG_DIR` (Claude),
+  `CODEX_HOME` (Codex), or `XDG_DATA_HOME` (OpenCode). Default logins keep
+  their normal environment. Reject duplicate folders, including symlinks
+  and the defaults in `~/.claude`, `~/.codex`, and `~/.local/share`.
+  OpenCode needs an existing `opencode/opencode.db` under the data root.
+  Check the file identity only. Never read the database or switch accounts.
 - A missing or unreadable file means no extra accounts; a bad entry is
   dropped on its own, and so is an entry whose folder another source
   already uses. Settings saves the file before applying a change; a change
   that cannot be saved is not applied. The app reads the file at launch: a
-  hand edit takes effect after a relaunch (the CLI reads it on every run). WaneBar never scans for homes and never reads what is
-  inside one.
+  hand edit takes effect after a relaunch (the CLI reads it on every run). WaneBar never scans for homes and never reads credential contents.
 - Order: providers in §2 order, the default source first, extras in file
   order. Name: the provider name while it has one source ("Codex"); with
   more, the provider name and label ("Codex Personal"; the default source
@@ -142,8 +144,8 @@ and WaneBar asks only the CLI the owner installed.
 
 Environment for every child, nothing inherited: `HOME`, `USER`, `LOGNAME`,
 `LANG=en_US.UTF-8`, `TMPDIR`, `PATH=<binary's directory>:/usr/bin:/bin:/usr/sbin:/sbin`,
-plus the per-provider variables below (`CODEX_HOME` for an extra Codex
-account, §3.3). Verified on 2026-11-30: all three
+plus the profile variable for extra accounts (§2.1) and the per-provider
+variables below. Verified on 2026-11-30: all three
 calls answer with exactly this environment from an empty directory.
 
 Every child runs in a new empty temporary directory, removed afterwards.
@@ -452,7 +454,7 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
 - Motion: bars and numbers ease to new values (snappy 0.3 s, numeric text
   transition); the refresh icon spins while a refresh runs. With Reduce
   Motion none of it moves and the icon dims instead.
-- Stale readings dim to 65% with an age pill. Timeouts and CLI exits show a
+- Stale readings dim to 92% with an age pill. Timeouts and CLI exits show a
   neutral retry countdown, then “Retrying…” during the check. Hover or open
   Settings for the full message. A safety pause appears in red. Messages:
   - `notInstalled`: "<CLI> not found."
@@ -464,7 +466,7 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   - `outdated`: "<CLI> is too old to report quota. Update it to 1.5.22 or
     later."
   - `guardTripped`: "Paused: <CLI> may have used the model for a quota
-    check. Turn it back on in Settings."
+    check. Choose Resume in Settings."
 - Selecting Settings activates the app so the window opens in front.
 - Footer: refresh button (spins while a refresh runs) and a gear menu:
   Launch at login ✓, Settings… (⌘,), Quit WaneBar (⌘Q).
@@ -473,13 +475,15 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
 
 ### 6.3 Settings window
 
-A fresh app install enables detected CLI providers. Venice is opt-in.
+On first launch, preselect installed CLIs without running them. The user
+can change the selection, rescan and enable alerts or launch at login before
+starting checks. Venice is opt-in.
 Saved provider choices and existing installations keep their configuration.
 Changing the interval reschedules normal checks and preserves active retry delays.
 
 Providers shows a switch per source, the available plan and any error.
-Paused providers have a Resume button. “Add Codex account…” opens a folder
-picker with hidden folders visible. With multiple accounts, the pencil opens
+Paused providers have a Resume button. “Add account…” asks for a provider,
+profile folder (hidden folders visible) and label. With multiple accounts, the pencil opens
 the label and home folder for each login. Removing an extra account requires
 confirmation. General controls the refresh interval, low limit alerts (20%
 and 5% / 5% only / Off) and launch at login (`SMAppService.mainApp`).
@@ -489,7 +493,7 @@ Settings below the picker. Recheck on opening Settings and returning to the app.
 ## 7. Notifications
 
 `UNUserNotificationCenter`. Permission is requested when notifications are
-on (the default) at first launch, and again when the owner turns them on.
+enabled during setup or later in Settings.
 
 Transitions compare a fresh reading with the previous reading of the same
 window (§2 identity), which may come from `state.json`. With no previous

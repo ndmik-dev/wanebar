@@ -103,10 +103,16 @@ struct PopoverView: View {
                 ProviderBlock(model: model, source: source)
             }
             if visibleSources.isEmpty {
-                Text("Choose a provider in Settings to see your limits.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.secondary(scheme))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 11).padding(.vertical, 10)
+                VStack(spacing: 10) {
+                    Image(systemName: "chart.bar.fill")
+                        .font(.system(size: 20)).foregroundStyle(Palette.secondary(scheme))
+                        .accessibilityHidden(true)
+                    Text("No providers selected").font(.headline).foregroundStyle(Palette.text(scheme))
+                    Button(model.needsOnboarding ? "Continue setup…" : "Choose providers…", action: showSettings)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+                .background(Palette.card(scheme), in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .padding(.horizontal, 10)
@@ -130,6 +136,15 @@ struct PopoverView: View {
 
     private var refreshing: Bool { !model.store.refreshing.isEmpty }
 
+    private func showSettings() {
+        if model.needsOnboarding {
+            model.openOnboarding()
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        openSettings()
+    }
+
     private var footer: some View {
         HStack(spacing: 6) {
             Spacer()
@@ -139,16 +154,15 @@ struct PopoverView: View {
                     .frame(width: 26, height: 24)
             }
             .buttonStyle(.borderless)
+            .disabled(visibleSources.isEmpty || refreshing)
             .accessibilityLabel("Refresh limits")
             .keyboardShortcut("r")
             .help(refreshing ? "Refreshing…" : "Refresh now (⌘R)")
 
             Menu {
                 Toggle("Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-                Button("Settings…") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openSettings()
-                }
+                    .disabled(model.needsOnboarding || model.sample)
+                Button("Settings…", action: showSettings)
                 .keyboardShortcut(",")
                 Divider()
                 Button("Quit WaneBar") { NSApp.terminate(nil) }.keyboardShortcut("q")
@@ -201,7 +215,8 @@ struct ProviderBlock: View {
                 Circle().fill(Palette.dot(provider)).frame(width: 7, height: 7)
                     .opacity(stale || state.lastGood == nil ? 0.4 : 1)
                 Text(model.accounts.name(source)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text(scheme))
-                    .opacity(stale || state.lastGood == nil ? 0.6 : 1)
+                    .layoutPriority(0.5)
+                    .help(model.accounts.name(source))
                 if let plan = state.lastGood?.plan ?? Self.fallbackPlan[provider] {
                     Text(plan).font(.system(size: 11)).foregroundStyle(Palette.secondary(scheme))
                 }
@@ -224,7 +239,7 @@ struct ProviderBlock: View {
                         }
                     }
                 }
-                .opacity(stale ? 0.65 : 1)
+                .opacity(stale ? 0.92 : 1)
             }
             if let error = state.error {
                 errorLine(error)
@@ -338,6 +353,15 @@ struct WindowRow: View {
             percent
         }
         .frame(height: RowGrid.height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(TextStyle.label(kind: window.kind, duration: window.duration))
+        .accessibilityValue(accessibleValue)
+    }
+
+    private var accessibleValue: String {
+        let reset = TextStyle().resetsAt(window.resetsAt, now: now) ?? "Reset time unknown"
+        return [TextStyle.percent(window.remaining) + " remaining", reset, TextStyle.tooltip(pace)]
+            .compactMap { $0 }.joined(separator: ". ")
     }
 
     /// Healthy values stay quiet so a low one stands out.

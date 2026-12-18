@@ -13,6 +13,7 @@ let package = Package(
         .target(name: "WaneCore", path: "Sources/WaneCore"),
         .executableTarget(name: "wane", dependencies: ["WaneCore"], path: "Sources/wane"),
         .executableTarget(name: "WaneApp", dependencies: ["WaneCore"], path: "Sources/WaneApp"),
+        .testTarget(name: "WaneAppTests", dependencies: ["WaneApp", "WaneCore"]),
         .testTarget(name: "WaneCoreTests", dependencies: ["WaneCore"], path: "Tests/WaneCoreTests",
                     resources: [.copy("Fixtures")]),
     ]

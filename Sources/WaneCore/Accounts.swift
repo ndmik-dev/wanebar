@@ -59,7 +59,7 @@ public struct Account: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var provider: Provider
     public var label: String
-    /// The folder passed as `CODEX_HOME`; `~/` stands for the user's home folder.
+    /// The folder passed in the provider's `Accounts.homeVariable`; `~/` stands for the user's home folder.
     public var home: String
 
     public init(id: String, provider: Provider, label: String, home: String) {
@@ -87,15 +87,60 @@ public struct Accounts: Codable, Sendable, Equatable {
     public init() {}
 
     public enum AddError: Error, Equatable {
-        case onlyCodex, notAFolder, folderInUse
+        /// The provider's CLI has no official way to keep a second login apart.
+        case unsupportedProvider
+        case notAFolder
+        /// The folder, or the login inside it, is already another source's (default homes included).
+        case folderInUse
+        /// The folder has no login of that CLI yet (OpenCode: no `opencode/opencode.db`).
+        case missingLogin
     }
 
-    /// Only Codex can be pointed at another home today (`CODEX_HOME`).
-    public static func supportsExtra(_ provider: Provider) -> Bool { provider == .codex }
+    /// Providers whose CLI documents a per-login home, in display order. The Antigravity CLI keeps
+    /// one login in the OS keyring and Venice has no CLI, so neither takes extra accounts.
+    public static let extraProviders: [Provider] = [.claude, .codex, .opencode]
 
-    /// The provider's own home, which the default source uses.
-    static func defaultHome(_ provider: Provider, userHome: URL) -> URL? {
-        provider == .codex ? userHome.appendingPathComponent(".codex") : nil
+    public static func supportsExtra(_ provider: Provider) -> Bool { extraProviders.contains(provider) }
+
+    /// The variable that points the CLI at an extra account's home (SPEC §3.1).
+    public static func homeVariable(_ provider: Provider) -> String? {
+        switch provider {
+        case .claude: "CLAUDE_CONFIG_DIR"
+        case .codex: "CODEX_HOME"
+        case .opencode: "XDG_DATA_HOME"
+        case .gemini, .venice: nil
+        }
+    }
+
+    /// The provider's own home, which the default source uses (it runs without `homeVariable`).
+    public static func defaultHome(_ provider: Provider, userHome: URL) -> URL? {
+        switch provider {
+        case .claude: userHome.appendingPathComponent(".claude")
+        case .codex: userHome.appendingPathComponent(".codex")
+        case .opencode: userHome.appendingPathComponent(".local/share")
+        case .gemini, .venice: nil
+        }
+    }
+
+    /// The file a home must hold before the CLI is started with it, so a profile without its own
+    /// login can never reach the default one. OpenCode keeps its logins in this database.
+    public static func loginFile(_ provider: Provider, home: URL) -> URL? {
+        provider == .opencode ? home.appendingPathComponent("opencode/opencode.db") : nil
+    }
+
+    /// The home and, for OpenCode, its `opencode` folder: either one shared means a shared login.
+    static func footprint(_ provider: Provider, home: URL) -> Set<String> {
+        var paths: Set<String> = [canonical(home)]
+        if let db = loginFile(provider, home: home) {
+            paths.insert(canonical(db.deletingLastPathComponent()))
+            paths.insert(canonical(db))
+            // A hard link can point at the same login under a completely different path.
+            if let info = try? FileManager.default.attributesOfItem(atPath: canonical(db)),
+               let device = info[.systemNumber], let inode = info[.systemFileNumber] {
+                paths.insert("file:\(device):\(inode)")
+            }
+        }
+        return paths
     }
 
     /// Letters, digits and spaces, 1–16 characters, starting with a letter or digit: never an
@@ -136,16 +181,17 @@ public struct Accounts: Codable, Sendable, Equatable {
 
     // MARK: Changes
 
-    /// Adds `home` as an extra account named "Account N". A folder already used by a source of
-    /// this provider (after resolving symlinks) is refused, so two sources never read one login.
+    /// Adds `home` as an extra account named "Account N". A folder already used by any source
+    /// (after resolving symlinks) is refused, so two sources never read one login. An
+    /// OpenCode data root must already hold its own login database.
     @discardableResult
     public mutating func add(_ provider: Provider, home: URL, userHome: URL) throws -> Account {
-        guard Self.supportsExtra(provider) else { throw AddError.onlyCodex }
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: home.path, isDirectory: &isFolder), isFolder.boolValue else {
-            throw AddError.notAFolder
+        guard Self.supportsExtra(provider) else { throw AddError.unsupportedProvider }
+        guard Self.isFolder(home) else { throw AddError.notAFolder }
+        guard usedFolders(userHome: userHome).isDisjoint(with: Self.footprint(provider, home: home)) else {
+            throw AddError.folderInUse
         }
-        guard !usedFolders(provider, userHome: userHome).contains(Self.canonical(home)) else { throw AddError.folderInUse }
+        if let file = Self.loginFile(provider, home: home), !Self.isFile(file) { throw AddError.missingLogin }
 
         let taken = Set(labels(of: provider).map { $0.lowercased() })
         let number = (2...).first { !taken.contains("account \($0)") }!
@@ -187,14 +233,28 @@ public struct Accounts: Codable, Sendable, Equatable {
         extra.removeAll { $0.source == source }
     }
 
-    private static func canonical(_ url: URL) -> String {
+    static func canonical(_ url: URL) -> String {
         url.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
-    /// The default home and every extra account's folder, after resolving symlinks.
-    private func usedFolders(_ provider: Provider, userHome: URL) -> Set<String> {
-        Set(([Self.defaultHome(provider, userHome: userHome)].compactMap { $0 }
-            + extra.filter { $0.provider == provider }.map { $0.folder(userHome: userHome) }).map(Self.canonical))
+    static func isFolder(_ url: URL) -> Bool {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue
+    }
+
+    static func isFile(_ url: URL) -> Bool {
+        (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+
+    /// Every provider's default home and every extra account's folder, after resolving symlinks:
+    /// two sources never share a folder, whichever CLIs they belong to (SPEC §2.1).
+    private func usedFolders(userHome: URL) -> Set<String> {
+        var used = Set<String>()
+        for provider in Self.extraProviders {
+            if let home = Self.defaultHome(provider, userHome: userHome) { used.formUnion(Self.footprint(provider, home: home)) }
+        }
+        for account in extra { used.formUnion(Self.footprint(account.provider, home: account.folder(userHome: userHome))) }
+        return used
     }
 
     private func labels(of provider: Provider) -> [String] {
@@ -211,10 +271,17 @@ public struct Accounts: Codable, Sendable, Equatable {
         let listed = accounts.extra
         accounts.extra = []
         for account in listed
-        where !accounts.usedFolders(account.provider, userHome: userHome).contains(canonical(account.folder(userHome: userHome))) {
+        where accounts.usedFolders(userHome: userHome).isDisjoint(with: footprint(account.provider, home: account.folder(userHome: userHome))) {
             accounts.extra.append(account)
         }
         return accounts
+    }
+
+    /// Source names for `wane --json` (SPEC §8): only when extra accounts exist, and only for
+    /// sources that have a label.
+    public var cliLabels: [SourceID: String]? {
+        guard !extra.isEmpty else { return nil }
+        return Dictionary(uniqueKeysWithValues: sources.filter { label($0) != nil }.map { ($0, name($0)) })
     }
 
     public func save(to url: URL) throws {

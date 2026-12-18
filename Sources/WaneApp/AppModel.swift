@@ -33,30 +33,38 @@ final class AppModel {
     var now = Date()
     /// Extra accounts and labels (SPEC §2.1), kept in `accounts.json` and mirrored to the store.
     private(set) var accounts: Accounts
+    /// True on a brand-new installation until the user explicitly finishes first-launch setup.
+    private(set) var needsOnboarding: Bool
+    /// In-memory choices edited inside first-launch setup before explicit finish.
+    var onboardingDraft: OnboardingDraft
 
-    // Sample mode never writes the owner's preferences.
+    // Sample mode and incomplete onboarding never write the owner's preferences or prompt.
     var notifyRule: NotifyRule {
         didSet {
-            guard !sample else { return }
-            defaults.set(notifyRule.rawValue, forKey: "notifyRule")
+            guard !sample, !needsOnboarding else { return }
+            defaults.set(notifyRule.rawValue, forKey: OnboardingKeys.notifyRule)
             if notifyRule != .off { notifier.requestPermission() }
         }
     }
     var intervalMinutes: Int {
         didSet {
-            if !sample { defaults.set(intervalMinutes, forKey: "intervalMinutes") }
+            if !sample && !needsOnboarding {
+                defaults.set(intervalMinutes, forKey: OnboardingKeys.intervalMinutes)
+            }
             store.interval = TimeInterval(intervalMinutes * 60)
         }
     }
 
     /// Read back from the system, never assumed (SPEC §6.3).
-    private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
+    private(set) var launchAtLogin: Bool
     private(set) var launchAtLoginError: String?
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let paths = Paths.standard
     let notifier = Notifier()
-    var showNotificationWarning: Bool { notifyRule != .off && notifier.permissionDenied }
+    var showNotificationWarning: Bool { !needsOnboarding && notifyRule != .off && notifier.permissionDenied }
+    @ObservationIgnored var onOpenOnboarding: (() -> Void)?
+    @ObservationIgnored var onCloseOnboarding: (() -> Void)?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
 
@@ -64,11 +72,12 @@ final class AppModel {
 
     init(sample: Bool) {
         self.sample = sample
-        notifyRule = NotifyRule(rawValue: defaults.string(forKey: "notifyRule") ?? "") ?? .twentyAndFive
-        let saved = defaults.integer(forKey: "intervalMinutes")
-        let minutes = Self.intervals.contains(saved) ? saved : 5
-        intervalMinutes = minutes
         if sample {
+            notifyRule = .twentyAndFive
+            intervalMinutes = 5
+            launchAtLogin = false
+            needsOnboarding = false
+            onboardingDraft = OnboardingDraft(detectedProviders: [.claude, .codex], launchAtLogin: false)
             accounts = Accounts()
             store = SampleData.store()
             now = SampleData.now
@@ -76,19 +85,29 @@ final class AppModel {
             let disk = StateStore.standard
             let accounts = Accounts.load(from: paths.accountsFile)
             self.accounts = accounts
+
+            let snapshot = FirstLaunchSnapshot.capture(defaults: defaults, paths: paths, accounts: accounts, sample: false)
+            let plan = OnboardingPolicy.evaluate(snapshot: snapshot, allSources: accounts.sources)
+            let currentLogin = SMAppService.mainApp.status == .enabled
+
+            needsOnboarding = plan.needsOnboarding
+            launchAtLogin = currentLogin
+            onboardingDraft = OnboardingDraft(detectedProviders: plan.detectedProviders, launchAtLogin: currentLogin)
+
+            if plan.needsOnboarding {
+                notifyRule = .off
+            } else {
+                notifyRule = NotifyRule(rawValue: defaults.string(forKey: OnboardingKeys.notifyRule) ?? "") ?? .twentyAndFive
+            }
+            let saved = defaults.integer(forKey: OnboardingKeys.intervalMinutes)
+            let minutes = Self.intervals.contains(saved) ? saved : 5
+            intervalMinutes = minutes
+
             store = UsageStore(providers: accounts.providers(paths: paths), stateStore: disk,
                                interval: TimeInterval(minutes * 60))
             store.accounts = accounts
-            // Raw source ids; the default sources keep the provider names of earlier builds.
-            if let disabled = defaults.stringArray(forKey: "disabledProviders") {
-                store.enabled = Set(accounts.sources).subtracting(disabled.compactMap(SourceID.init(rawValue:)))
-            } else if !FileManager.default.fileExists(atPath: paths.stateFile.path), accounts.extra.isEmpty {
-                let found = paths.availableProviders
-                store.enabled = Set(accounts.sources.filter { found.contains($0.provider) })
-                saveDisabled()
-            } else {
-                store.enabled = Set(accounts.sources)
-            }
+            store.enabled = plan.initialEnabledSources
+
             let notifier = notifier
             store.notifications(thresholds: { [weak self] in self?.notifyRule.thresholds ?? [] },
                                 deliver: { await notifier.deliver($0) })
@@ -96,9 +115,16 @@ final class AppModel {
     }
 
     func start() {
-        guard !sample, timer == nil else { return }
+        guard !sample, !needsOnboarding, timer == nil else { return }
         if notifyRule != .off && !store.enabled.isEmpty { notifier.requestPermission() }
-        Task { await store.refresh(.launch) }
+        startScheduler(triggerLaunchRefresh: !store.enabled.isEmpty)
+    }
+
+    private func startScheduler(triggerLaunchRefresh: Bool) {
+        guard !sample, timer == nil else { return }
+        if triggerLaunchRefresh {
+            Task { await store.refresh(.launch) }
+        }
         // A light tick: the store decides who is due; the clock keeps "2m ago" honest.
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -114,40 +140,97 @@ final class AppModel {
         }
     }
 
+    func openOnboarding() {
+        rescanOnboardingProviders()
+        refreshLaunchAtLogin()
+        onOpenOnboarding?()
+    }
+
+    /// Re-checks installed CLI binaries without running any CLI or touching preferences.
+    func rescanOnboardingProviders() {
+        guard !sample else { return }
+        onboardingDraft.rescan(detectedProviders: paths.availableProviders)
+    }
+
+    /// Dismisses first-launch setup without completing it, persisting preferences, prompting, or fetching.
+    func dismissOnboarding() {
+        onCloseOnboarding?()
+    }
+
+    /// Commits first-launch choices on explicit finish, persists them, and starts background checks.
+    func completeOnboarding() {
+        guard needsOnboarding else {
+            onCloseOnboarding?()
+            return
+        }
+        let outcome = OnboardingPolicy.commit(
+            draft: onboardingDraft,
+            allSources: accounts.sources,
+            currentLaunchAtLogin: launchAtLogin
+        )
+        let chosenRule: NotifyRule = outcome.enableAlerts ? .twentyAndFive : .off
+        if !sample {
+            OnboardingStorage.persistCompletion(
+                outcome: outcome,
+                notifyRuleRawValue: chosenRule.rawValue,
+                defaults: defaults
+            )
+        }
+        store.enabled = outcome.enabledSources
+        // Update notifyRule while needsOnboarding is still true so didSet does not double-write or double-prompt.
+        notifyRule = chosenRule
+        needsOnboarding = false
+        if !sample {
+            if outcome.shouldUpdateLaunchAtLogin {
+                setLaunchAtLogin(outcome.launchAtLogin)
+            }
+            if outcome.shouldRequestNotificationPermission {
+                notifier.requestPermission()
+            }
+            startScheduler(triggerLaunchRefresh: outcome.shouldStartRefresh)
+        }
+        onCloseOnboarding?()
+    }
+
     func refresh(_ reason: UsageStore.Reason) {
         now = Date()
-        guard !sample else { return }
+        guard !sample, !needsOnboarding else { return }
         Task { await store.refresh(reason) }
     }
 
     func setEnabled(_ source: SourceID, _ on: Bool) {
+        guard !needsOnboarding else { return }
         if on && store.enabled.isEmpty && notifyRule != .off && !sample { notifier.requestPermission() }
         if on { store.enabled.insert(source) } else { store.enabled.remove(source) }
         saveDisabled()
-        if on {
-            if store.paused.contains(source.provider) { store.resume(source.provider) }
-            refresh(.manual)
-        }
+        // Enabling a source must never clear a provider-wide safety pause.
+        if on && !store.paused.contains(source.provider) { refresh(.manual) }
     }
 
     private func saveDisabled() {
-        guard !sample else { return }
-        defaults.set(accounts.sources.filter { !store.enabled.contains($0) }.map(\.rawValue), forKey: "disabledProviders")
+        guard !sample, !needsOnboarding else { return }
+        defaults.set(accounts.sources.filter { !store.enabled.contains($0) }.map(\.rawValue),
+                     forKey: OnboardingKeys.disabledProviders)
     }
 
     /// The last change to the accounts that could not be saved; nothing of it was applied.
     private(set) var accountsError: String?
 
-    /// Adds `folder` as a Codex account; the message to show when it cannot be added.
-    func addAccount(_ folder: URL) -> String? {
+    /// Returns a recovery message if the profile cannot be added and saved.
+    func addAccount(_ provider: Provider, folder: URL, label: String) -> String? {
         var next = accounts
         let account: Account
         do {
-            account = try next.add(.codex, home: folder, userHome: paths.home)
+            account = try next.add(provider, home: folder, userHome: paths.home)
         } catch Accounts.AddError.folderInUse {
-            return "That folder is already used by a Codex account."
+            return "That folder is already in use."
+        } catch Accounts.AddError.missingLogin {
+            return "Choose the parent folder containing opencode/opencode.db."
         } catch {
             return "Choose a folder."
+        }
+        guard next.rename(account.source, to: label) else {
+            return "Use a unique label with up to 16 letters, digits or spaces."
         }
         guard commit(next) else { return accountsError }
         setEnabled(account.source, true)
@@ -173,7 +256,7 @@ final class AppModel {
     private func commit(_ next: Accounts) -> Bool {
         if !sample {
             do { try next.save(to: paths.accountsFile) } catch {
-                accountsError = "Could not save the accounts: \(error.localizedDescription)"
+                accountsError = "Could not save accounts. Check Application Support permissions and try again."
                 return false
             }
         }
@@ -193,6 +276,7 @@ final class AppModel {
 
     /// The login item can change in System Settings; read it again whenever a view shows it.
     func refreshLaunchAtLogin() {
+        guard !sample else { return }
         let status = SMAppService.mainApp.status
         launchAtLogin = status == .enabled
         if status == .requiresApproval {
@@ -200,14 +284,20 @@ final class AppModel {
         } else if launchAtLoginError?.hasPrefix("Approve") == true {
             launchAtLoginError = nil
         }
+        if needsOnboarding {
+            onboardingDraft.syncSystemLaunchAtLogin(launchAtLogin)
+        }
     }
 
     func setLaunchAtLogin(_ on: Bool) {
+        guard !sample, !needsOnboarding else { return }
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             launchAtLoginError = nil
         } catch {
-            launchAtLoginError = error.localizedDescription
+            launchAtLoginError = on
+                ? "Could not enable Launch at Login. Check System Settings → General → Login Items."
+                : "Could not disable Launch at Login. Check System Settings → General → Login Items."
         }
         refreshLaunchAtLogin()
     }

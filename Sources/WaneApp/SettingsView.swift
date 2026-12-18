@@ -4,7 +4,7 @@ import WaneCore
 
 struct SettingsView: View {
     @Bindable var model: AppModel
-    @State private var addError: String?
+    @State private var adding = false
     @State private var editing: SourceID?
     @State private var removing: Account?
     @State private var draft = ""
@@ -19,13 +19,13 @@ struct SettingsView: View {
                         sourceRow(source)
                     }
                     Divider().padding(.leading, 34)
-                    Button(action: chooseFolder) {
-                        Label("Add Codex account…", systemImage: "plus")
+                    Button { adding = true } label: {
+                        Label("Add account…", systemImage: "plus")
                     }
                     .buttonStyle(.link)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12).padding(.vertical, 10)
-                    if let problem = addError ?? model.accountsError {
+                    if let problem = model.accountsError {
                         Text(problem).font(.callout).foregroundStyle(.red).padding(12)
                     }
                 }
@@ -76,7 +76,15 @@ struct SettingsView: View {
         }
         .frame(width: 440)
         .frame(minHeight: 360, idealHeight: 565, maxHeight: 760)
+        .disabled(model.needsOnboarding)
         .onAppear { model.refreshLaunchAtLogin() }
+        .overlay {
+            if model.needsOnboarding {
+                Button("Continue setup…") { model.openOnboarding() }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .windowBackgroundColor))
+            }
+        }
         .task {
             guard !model.sample else { return }
             await model.notifier.refreshPermission()
@@ -84,22 +92,21 @@ struct SettingsView: View {
                 await model.notifier.refreshPermission()
             }
         }
+        .sheet(isPresented: $adding) { AddAccountView(model: model) }
         .alert("Stop tracking this account?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), presenting: removing) { account in
             Button("Remove", role: .destructive) { model.removeAccount(account.source) }
             Button("Cancel", role: .cancel) {}
         } message: { account in
-            Text("Codex \(account.label) will disappear from WaneBar. Your login and folder will stay on this Mac.")
+            Text("\(account.provider.name) \(account.label) will disappear from WaneBar. Your login and folder will stay on this Mac.")
         }
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline).padding(.leading, 4).accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0, content: content)
-                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary, lineWidth: 0.5))
+            VStack(spacing: 0, content: content).settingsPanel()
         }
     }
 
@@ -125,7 +132,7 @@ struct SettingsView: View {
                 }
             }
             Spacer(minLength: 0)
-            if source.provider == .codex && !model.accounts.extra.isEmpty {
+            if model.accounts.sources(of: source.provider).count > 1 {
                 Button {
                     draft = model.accounts.label(source) ?? ""
                     labelError = nil
@@ -153,11 +160,11 @@ struct SettingsView: View {
 
     private func editor(_ source: SourceID, account: Account?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(account == nil ? "Default Codex account" : "Codex account").font(.headline)
+            Text(account == nil ? "Default \(source.provider.name) account" : "\(source.provider.name) account").font(.headline)
             TextField("Account label", text: $draft).textFieldStyle(.roundedBorder)
                 .onSubmit { save(source) }
-            Text(account?.home ?? "~/.codex").font(.caption.monospaced()).foregroundStyle(.secondary)
-                .privacySensitive().textSelection(.enabled)
+            Text(account?.home ?? defaultFolder(source.provider)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                .privacySensitive().textSelection(.enabled).lineLimit(3).truncationMode(.middle)
             if let labelError { Text(labelError).font(.callout).foregroundStyle(.red) }
             HStack {
                 if let account {
@@ -179,15 +186,9 @@ struct SettingsView: View {
         }
     }
 
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.showsHiddenFiles = true
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-        panel.message = "Choose the CODEX_HOME folder for your other signed-in account."
-        panel.prompt = "Add"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        addError = model.addAccount(url)
+    private func defaultFolder(_ provider: Provider) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        guard let url = Accounts.defaultHome(provider, userHome: home) else { return "Default folder" }
+        return (url.path as NSString).abbreviatingWithTildeInPath
     }
 }

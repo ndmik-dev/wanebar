@@ -46,8 +46,7 @@ let pausedBefore = store.load().paused
 let accounts = Accounts.load(from: Paths.standard.accountsFile)
 let (fetched, paused) = await Snapshot.fetch(accounts.providers(), paused: pausedBefore)
 var snapshot = fetched
-snapshot.labels = accounts.extra.isEmpty ? nil
-    : Dictionary(uniqueKeysWithValues: accounts.sources.filter { accounts.label($0) != nil }.map { ($0, accounts.name($0)) })
+snapshot.labels = accounts.cliLabels
 let tripped = paused.subtracting(pausedBefore)
 if !tripped.isEmpty {
     // Only the new trips: a pause lifted with `--resume` during this run stays lifted.

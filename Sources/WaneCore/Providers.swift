@@ -138,6 +138,32 @@ private func withLock(_ provider: Provider, paths: Paths, until deadline: Dispat
     return result
 }
 
+/// The environment an extra account adds: its home in the provider's `Accounts.homeVariable`.
+/// Nil when the account cannot be asked: its folder is gone or is the default home, or the login
+/// it must hold is missing or is the default one. The CLI is then not started, so an extra account
+/// never falls back to the default login (SPEC §2.1).
+func accountEnvironment(_ account: Account?, paths: Paths) -> [String: String]? {
+    guard let account else { return [:] }
+    let provider = account.provider
+    let folder = account.folder(userHome: paths.home)
+    guard let variable = Accounts.homeVariable(provider), Accounts.isFolder(folder) else { return nil }
+    if let home = Accounts.defaultHome(provider, userHome: paths.home),
+       !Accounts.footprint(provider, home: home).isDisjoint(with: Accounts.footprint(provider, home: folder)) {
+        return nil
+    }
+    if let file = Accounts.loginFile(provider, home: folder), !Accounts.isFile(file) { return nil }
+    return [variable: folder.path]
+}
+
+/// The account's local id on a reading, so it lands under its own source.
+private func tagged(_ result: Result<Reading, FetchError>, _ account: Account?) -> Result<Reading, FetchError> {
+    result.map { reading in
+        var reading = reading
+        reading.account = account?.id
+        return reading
+    }
+}
+
 /// Reads lines until `match` returns a value; nil from `match` skips the line.
 private func readUntil<T>(_ child: ChildProcess, until deadline: DispatchTime, _ match: (Data) -> T?) async -> Result<T, FetchError> {
     while true {
@@ -153,15 +179,21 @@ private func readUntil<T>(_ child: ChildProcess, until deadline: DispatchTime, _
 
 public struct ClaudeProvider: UsageProvider {
     public let provider = Provider.claude
+    /// An extra account (SPEC §2.1), asked with `CLAUDE_CONFIG_DIR`; nil for the CLI's default home.
+    let account: Account?
     var paths: Paths
     var timeout: TimeInterval
     var now: @Sendable () -> Date
 
-    public init(paths: Paths = .standard, timeout: TimeInterval = 25, now: @escaping @Sendable () -> Date = Date.init) {
+    public init(account: Account? = nil, paths: Paths = .standard, timeout: TimeInterval = 25,
+                now: @escaping @Sendable () -> Date = Date.init) {
+        self.account = account
         self.paths = paths
         self.timeout = timeout
         self.now = now
     }
+
+    public var source: SourceID { SourceID(provider, account: account?.id) }
 
     static let arguments = [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -173,10 +205,11 @@ public struct ClaudeProvider: UsageProvider {
 
     public func fetch() async -> Result<Reading, FetchError> {
         guard let binary = paths.binary("claude") else { return .failure(.notInstalled) }
+        guard let extra = accountEnvironment(account, paths: paths) else { return .failure(.accountMissing) }
         let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
-                               environment: paths.environment(for: binary), interactive: true)
+                               environment: paths.environment(for: binary, extra: extra), interactive: true)
         let deadline = DispatchTime.now() + timeout
-        return await withChild(provider, spec, paths: paths, until: deadline) { child in
+        let result = await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard child.send(Self.initialize) else { return .failure(.exited) }
             switch await readUntil(child, until: deadline, { ClaudeParser.controlResponse($0, id: "i1") }) {
             case .failure(let error): return .failure(error)
@@ -187,6 +220,7 @@ public struct ClaudeProvider: UsageProvider {
             return await readUntil(child, until: deadline, { ClaudeParser.controlResponse($0, id: "u1") == nil ? nil : $0 })
                 .flatMap { ClaudeParser.usage($0, now: now()) }
         }
+        return tagged(result, account)
     }
 }
 
@@ -218,20 +252,11 @@ public struct CodexProvider: UsageProvider {
 
     public func fetch() async -> Result<Reading, FetchError> {
         guard let binary = paths.binary("codex") else { return .failure(.notInstalled) }
-        var extra: [String: String] = [:]
-        if let account {
-            // Never fall back to the default login when the folder is gone.
-            let folder = account.folder(userHome: paths.home)
-            var isFolder: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
-                return .failure(.accountMissing)
-            }
-            extra["CODEX_HOME"] = folder.path
-        }
+        guard let extra = accountEnvironment(account, paths: paths) else { return .failure(.accountMissing) }
         let spec = ProcessSpec(executable: binary, arguments: ["app-server", "--stdio"],
                                environment: paths.environment(for: binary, extra: extra), interactive: true)
         let deadline = DispatchTime.now() + timeout
-        return await withChild(provider, spec, paths: paths, until: deadline) { child in
+        let result = await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard child.send(Self.initialize) else { return .failure(.exited) }
             switch await readUntil(child, until: deadline, { CodexParser.replyId($0) == 1 ? $0 : nil }) {
             case .failure(let error): return .failure(error)
@@ -240,12 +265,8 @@ public struct CodexProvider: UsageProvider {
             guard child.send(Self.initialized), child.send(Self.read) else { return .failure(.exited) }
             return await readUntil(child, until: deadline, { CodexParser.replyId($0) == 2 ? $0 : nil })
                 .flatMap { CodexParser.rateLimits($0, now: now()) }
-                .map { reading in
-                    var reading = reading
-                    reading.account = account?.id
-                    return reading
-                }
         }
+        return tagged(result, account)
     }
 }
 
@@ -293,29 +314,38 @@ public struct GeminiProvider: UsageProvider {
 
 public struct OpenCodeProvider: UsageProvider {
     public let provider = Provider.opencode
+    /// An extra profile (SPEC §2.1): another data root, asked with `XDG_DATA_HOME`, which moves the
+    /// database that holds OpenCode's logins. Nil for the CLI's default data folder.
+    let account: Account?
     var paths: Paths
     var timeout: TimeInterval
     var now: @Sendable () -> Date
 
-    public init(paths: Paths = .standard, timeout: TimeInterval = 20, now: @escaping @Sendable () -> Date = Date.init) {
+    public init(account: Account? = nil, paths: Paths = .standard, timeout: TimeInterval = 20,
+                now: @escaping @Sendable () -> Date = Date.init) {
+        self.account = account
         self.paths = paths
         self.timeout = timeout
         self.now = now
     }
+
+    public var source: SourceID { SourceID(provider, account: account?.id) }
 
     /// A private server inside the child's process group, so nothing outlives the call.
     static let arguments = ["api", "--standalone", "experimental.usage.limits"]
 
     public func fetch() async -> Result<Reading, FetchError> {
         guard let binary = paths.binary("opencode") else { return .failure(.notInstalled) }
+        guard let extra = accountEnvironment(account, paths: paths) else { return .failure(.accountMissing) }
         let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
-                               environment: paths.environment(for: binary), interactive: false)
+                               environment: paths.environment(for: binary, extra: extra), interactive: false)
         let deadline = DispatchTime.now() + timeout
-        return await withChild(provider, spec, paths: paths, until: deadline) { child in
+        let result = await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard let output = await child.collect(until: deadline) else { return .failure(.timedOut) }
             if output.overflow { return .failure(.malformed) }
             return OpenCodeParser.usage(output.stdout, exitCode: output.exitStatus, stderr: output.stderrTail, now: now())
         }
+        return tagged(result, account)
     }
 }
 
@@ -406,16 +436,16 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
 }
 
 extension Accounts {
-    /// One provider per source, in display order: the default ones and a Codex per extra account.
+    /// One provider per source, in display order: the default ones, then one per extra account.
     public func providers(paths: Paths = .standard) -> [any UsageProvider] {
         Provider.allCases.flatMap { provider -> [any UsageProvider] in
+            let accounts = extra.filter { $0.provider == provider }
             switch provider {
-            case .claude: [ClaudeProvider(paths: paths)]
-            case .codex: [CodexProvider(paths: paths)]
-                + extra.filter { $0.provider == .codex }.map { CodexProvider(account: $0, paths: paths) }
-            case .gemini: [GeminiProvider(paths: paths)]
-            case .opencode: [OpenCodeProvider(paths: paths)]
-            case .venice: [VeniceProvider()]
+            case .claude: return [ClaudeProvider(paths: paths)] + accounts.map { ClaudeProvider(account: $0, paths: paths) }
+            case .codex: return [CodexProvider(paths: paths)] + accounts.map { CodexProvider(account: $0, paths: paths) }
+            case .gemini: return [GeminiProvider(paths: paths)]
+            case .opencode: return [OpenCodeProvider(paths: paths)] + accounts.map { OpenCodeProvider(account: $0, paths: paths) }
+            case .venice: return [VeniceProvider()]
             }
         }
     }

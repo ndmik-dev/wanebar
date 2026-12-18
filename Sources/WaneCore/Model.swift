@@ -164,7 +164,7 @@ public enum FetchError: String, Codable, Error, Sendable, Equatable {
         case .outdated: return "\(cli) is too old to report quota. Update it to 1.5.22 or later."
         case .accountMissing: return "Account folder not found. Check it in Settings."
         case .guardTripped:
-            return "Paused: \(provider.cliName) may have used the model for a quota check. Turn it back on in Settings."
+            return "Paused: \(provider.cliName) may have used the model for a quota check. Choose Resume in Settings."
         }
     }
 

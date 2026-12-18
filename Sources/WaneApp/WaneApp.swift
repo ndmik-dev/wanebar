@@ -10,6 +10,7 @@ struct WaneApp: App {
     var body: some Scene {
         MenuBarExtra {
             PopoverView(model: model)
+                .environment(\.locale, Locale(identifier: "en_US"))
                 .background(SampleKeys(model: model))
         } label: {
             let bar = model.menuBar
@@ -20,6 +21,7 @@ struct WaneApp: App {
 
         Settings {
             SettingsView(model: model)
+                .environment(\.locale, Locale(identifier: "en_US"))
         }
     }
 }
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let model = AppModel(sample: ProcessInfo.processInfo.environment["WANE_SAMPLE"] == "1")
 
     private var termination: DispatchSourceSignal?
+    private let onboardingWindow = OnboardingWindowController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         RenderSamples.runIfAsked(Self.model)
@@ -40,7 +43,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         source.setEventHandler { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
         source.resume()
         termination = source
-        Self.model.start()
+
+        Self.model.onOpenOnboarding = { [weak self] in
+            self?.onboardingWindow.show(model: Self.model)
+        }
+        Self.model.onCloseOnboarding = { [weak self] in
+            self?.onboardingWindow.close()
+        }
+
+        if Self.model.needsOnboarding {
+            Self.model.openOnboarding()
+        } else {
+            Self.model.start()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if Self.model.needsOnboarding && !flag {
+            Self.model.openOnboarding()
+            return false
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     /// Stops any running CLI before the app exits (SPEC §1.3). Always through `terminateAll`, which

@@ -8,6 +8,7 @@ version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.pli
 test "$(.build/release/wane --version)" = "wane $version"
 .build/release/wane --help | grep -q -- '--resume'
 if .build/release/wane --invalid >/dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+Scripts/test-english.sh
 Scripts/test-install.sh
 mkdir -p dist
 archive="WaneBar-$version-$(uname -m)-adhoc.zip"

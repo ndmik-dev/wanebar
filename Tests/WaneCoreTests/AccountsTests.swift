@@ -129,8 +129,8 @@ private func tempFolder() throws -> URL {
         }
         let second = try accounts.add(.codex, home: home.appendingPathComponent(".codex-side"), userHome: home)
         #expect(second.label == "Account 3")
-        #expect(throws: Accounts.AddError.onlyCodex) {
-            try accounts.add(.claude, home: home.appendingPathComponent(".codex-side"), userHome: home)
+        #expect(throws: Accounts.AddError.unsupportedProvider) {
+            try accounts.add(.gemini, home: home.appendingPathComponent(".codex-side"), userHome: home)
         }
         #expect(throws: Accounts.AddError.notAFolder) {
             try accounts.add(.codex, home: home.appendingPathComponent("missing"), userHome: home)

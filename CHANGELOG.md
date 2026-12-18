@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/ndmik-dev/wanebar/releases/tag/v0.3.0) · 2026-12-19
+
+- Choose providers, alerts and launch at login before the first check. Existing installs keep their settings.
+- Track separate Claude Code, Codex and OpenCode Go profiles. Adding a login keeps safety pauses in place.
+- Install the app and CLI from the [Homebrew tap](https://github.com/ndmik-dev/homebrew-tap).
+- Read clearer stale limits and English recovery messages.
+
 ## [0.2.2](https://github.com/ndmik-dev/wanebar/releases/tag/v0.2.2) · 2026-12-17
 
 - Settings now warns you when macOS blocks low limit alerts. Open System Settings from the warning to allow notifications.

@@ -15,17 +15,29 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#codex-accounts">Codex accounts</a> · <a href="#cli">CLI</a> · <a href="https://ndmik.dev/apps/wanebar/">Website</a>
+  <a href="#install">Install</a> · <a href="#accounts">Accounts</a> · <a href="#cli">CLI</a> · <a href="https://ndmik.dev/apps/wanebar/">Website</a>
 </p>
 
 **Will it last until reset?** Each bar shows the tightest limit for one provider.
 The tick marks an even pace. If the fill falls short of it, you’re on track to run out early.
 
-Click for exact reset times. WaneBar alerts you at **20%** and **5%** left, then again when a low limit resets.
+Click for exact reset times. Optional alerts tell you when you hit **20%** or **5%** left and when that limit resets.
 
 ## Install
 
-Build from source on **macOS 14+** with Swift 6 (Xcode 16+ or matching command line tools).
+Requires **macOS 14+** and Swift 6 (Xcode 16+ or matching command line tools).
+
+### Homebrew
+
+```sh
+brew install ndmik-dev/tap/wanebar
+wanebar-install
+```
+
+The [tap](https://github.com/ndmik-dev/homebrew-tap) builds locally and installs the `wane` CLI.
+Run `brew upgrade wanebar` followed by `wanebar-install` to update the app.
+
+### Build from source
 
 ```sh
 git clone https://github.com/ndmik-dev/wanebar.git
@@ -35,16 +47,26 @@ Scripts/bundle.sh --install
 
 The script builds, verifies and opens WaneBar in `/Applications`. To update, run `git pull --ff-only` and repeat the last command.
 
-Sign in through your CLIs. WaneBar enables the ones it finds on first launch.
+### First launch
+
+Sign in through your CLIs. On first launch, choose which ones to track and whether to receive alerts.
 Gemini needs Antigravity CLI (`agy`) 1.5.22+.
 
 **Missing a provider?** Open Settings (⌘,) and turn it on. Press ⌘R in the popover to refresh. [Check CLI locations](docs/setup.md#cli-locations)
 
-### Codex accounts
+<a id="codex-accounts"></a>
 
-Already use two logins? Choose **Settings → Add Codex account…** and select the other signed-in `CODEX_HOME` folder. Click the pencil to name each account.
+### Accounts
 
-Each login gets its own card. The menu bar shows the one with the least left.
+Use **Settings → Add account…** to track a second login. Choose its signed-in folder and give it a short label, like Work or Personal.
+
+| Provider | Folder to choose |
+| --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` |
+| Codex | `CODEX_HOME` |
+| OpenCode Go | `XDG_DATA_HOME` containing `opencode/opencode.db` |
+
+Each login gets a card and its own alerts. The menu bar shows the lowest remaining limit per provider. WaneBar leaves your active login alone.
 
 ### Venice balance
 
