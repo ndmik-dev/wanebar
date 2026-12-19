@@ -283,24 +283,42 @@ struct ProviderBlock: View {
     }
 }
 
-/// The refresh arrow, turning once a second while a refresh runs. The angle comes from the clock,
-/// not from an implicit repeating animation, which would also animate the icon's position.
 struct RefreshIcon: View {
     let spinning: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = ProcessInfo.processInfo.systemUptime
+
+    nonisolated static func angle(elapsed: TimeInterval) -> Double {
+        elapsed.truncatingRemainder(dividingBy: 1) * 360
+    }
 
     var body: some View {
-        if #available(macOS 15, *) {
-            // The symbol's own rotation axis: rotationEffect turns the image around its bounding
-            // box, which the arrowhead pushes off the circle's centre, so the arrow wobbles.
-            Image(systemName: "arrow.clockwise")
-                .symbolEffect(.rotate.clockwise, options: .repeat(.continuous), isActive: spinning)
-        } else {
-            TimelineView(.animation(minimumInterval: nil, paused: !spinning)) { context in
-                let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+        ZStack {
+            if spinning {
+                TimelineView(.animation) { _ in
+                    let elapsed = ProcessInfo.processInfo.systemUptime - start
+                    // Keep the pivot at the circle centre regardless of the arrowhead bounds.
+                    Path { path in
+                        path.addArc(center: CGPoint(x: 8, y: 8), radius: 5.25,
+                                    startAngle: .degrees(-25), endAngle: .degrees(270),
+                                    clockwise: false)
+                        path.move(to: CGPoint(x: 6, y: 0.75))
+                        path.addLine(to: CGPoint(x: 8, y: 2.75))
+                        path.addLine(to: CGPoint(x: 6, y: 4.75))
+                    }
+                    .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    .frame(width: 16, height: 16)
+                    .rotationEffect(.degrees(Self.angle(elapsed: elapsed)))
+                    .transaction { $0.animation = nil }
+                }
+            } else {
                 Image(systemName: "arrow.clockwise")
-                    .rotationEffect(.degrees(spinning ? turn * 360 : 0))
             }
         }
+        .onChange(of: spinning, initial: true) {
+            if spinning { start = ProcessInfo.processInfo.systemUptime }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: spinning)
     }
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1](https://github.com/ndmik-dev/wanebar/releases/tag/v0.3.1) · 2026-12-19
+
+- The refresh arrow now spins steadily around a fixed centre and fades back to its resting position.
+
 ## [0.3.0](https://github.com/ndmik-dev/wanebar/releases/tag/v0.3.0) · 2026-12-19
 
 - Choose providers, alerts and launch at login before the first check. Existing installs keep their settings.
