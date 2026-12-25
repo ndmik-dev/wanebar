@@ -1,0 +1,20 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: test
+    permissions:
+      contents: write
+    uses: ndmik-dev/homebrew-tap/.github/workflows/release.yml@main
+    with:
+      name: WaneBar
+      formula: wanebar
