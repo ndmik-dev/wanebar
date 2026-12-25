@@ -18,10 +18,12 @@
   <a href="#install">Install</a> · <a href="#accounts">Accounts</a> · <a href="#cli">CLI</a> · <a href="https://ndmik.dev/apps/wanebar/">Website</a>
 </p>
 
-**Will it last until reset?** Each bar shows the tightest limit for one provider.
-The tick marks an even pace. If the fill falls short of it, you’re on track to run out early.
+**Is anything running low?** The menu bar has one bar per provider, showing its tightest limit.
 
-Click for exact reset times. Optional alerts tell you when you hit **20%** or **5%** left and when that limit resets.
+**Will it last until reset?** Click for a bar per limit window, with its exact reset time.
+The tick on a bar marks an even pace. If the fill falls short of it, you’re on track to run out early.
+
+Optional alerts tell you when you hit **20%** or **5%** left and when that limit resets.
 
 ## Install
 
@@ -79,12 +81,14 @@ security add-generic-password -s wane -a venice -w
 ## CLI
 
 ```sh
-swift run wane                  # print current limits
-swift run wane --json           # pipe them into a script
-swift run wane --resume gemini  # resume a paused provider
+wane                  # print current limits
+wane --json           # pipe them into a script
+wane --resume gemini  # resume a paused provider
 ```
 
-The CLI checks all configured sources, even those switched off in the app. Paused providers stay paused until you resume them. [Install on your PATH](docs/setup.md#standalone-cli)
+Homebrew puts `wane` on your PATH. From a source checkout, use `swift run wane` or [install it yourself](docs/setup.md#standalone-cli).
+
+The CLI checks all configured sources, even those switched off in the app. Paused providers stay paused until you resume them.
 
 ## Privacy
 

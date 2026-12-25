@@ -40,6 +40,13 @@ public final class UsageStore {
     /// Called after each fresh reading with the previous one, for notifications.
     public var onReading: ((_ previous: Reading?, _ current: Reading) -> Void)?
     @ObservationIgnored private var deliveries: [UUID: Task<Void, Never>] = [:]
+    /// Ledger keys handed to `deliver` and not answered yet, so a refresh meanwhile cannot send them twice.
+    @ObservationIgnored private var delivering: Set<String> = []
+    /// "Back" events that were not delivered, by ledger key, with the reading from before the reset.
+    /// Only one step shows a reset, so unlike a low limit the next reading cannot find it again.
+    @ObservationIgnored private var undelivered: [String: (previous: Reading, expires: Date)] = [:]
+    /// Sources just turned on: their next reading is a silent baseline.
+    @ObservationIgnored private var silent: Set<SourceID> = []
     /// Pauses this process could not write to the file; they hold here and are written again on each refresh.
     @ObservationIgnored private var unsaved: Set<Provider> = []
 
@@ -67,15 +74,21 @@ public final class UsageStore {
         }
     }
 
-    /// Asks the providers this reason calls for, concurrently; returns when they have answered.
-    public func refresh(_ reason: Reason) async {
+    /// Turns a source on. What its first reading says is on screen already, so it alerts nothing.
+    public func enable(_ source: SourceID) {
+        if enabled.insert(source).inserted { silent.insert(source) }
+    }
+
+    /// Asks the providers this reason calls for, or only `sources` of them, concurrently; returns
+    /// when they have answered.
+    public func refresh(_ reason: Reason, only sources: Set<SourceID>? = nil) async {
         if !unsaved.isEmpty, (try? stateStore.update(now: now()) { $0.paused.formUnion(unsaved) }) != nil {
             unsaved = []
         }
         syncPauses(with: stateStore.load().paused.union(unsaved))
         let time = now()
         let due = order.filter { source in
-            guard enabled.contains(source), !paused.contains(source.provider), !refreshing.contains(source) else { return false }
+            guard sources?.contains(source) ?? true, enabled.contains(source), !paused.contains(source.provider), !refreshing.contains(source) else { return false }
             let state = states[source] ?? ProviderState()
             switch reason {
             case .launch, .wake, .manual: return true
@@ -109,7 +122,7 @@ public final class UsageStore {
         var state = states[source] ?? ProviderState()
         switch result {
         case .success(let reading):
-            let previous = state.lastGood
+            let previous = silent.remove(source) == nil ? state.lastGood : nil
             state.lastGood = reading
             state.error = nil
             state.failures = 0
@@ -132,7 +145,7 @@ public final class UsageStore {
     }
 
     public func resume(_ provider: Provider) {
-        try? stateStore.update(now: now()) { $0.paused.remove(provider) }
+        _ = try? stateStore.resume(provider, now: now())
         unsaved.remove(provider)
         syncPauses(with: paused.subtracting([provider]))
         save()
@@ -173,8 +186,8 @@ public final class UsageStore {
 
     /// Notifications due for this step (SPEC §7); record each one only after it was scheduled.
     public func notificationEvents(previous: Reading?, current: Reading, thresholds: [Double]) -> [NotificationEvent] {
-        ledger.events(previous: previous, current: current, thresholds: thresholds, now: now(), style: TextStyle(),
-                      name: accounts.name(current.source))
+        ledger.events(previous: previous, current: current, thresholds: thresholds, pending: delivering, now: now(),
+                      style: TextStyle(), name: accounts.name(current.source))
     }
 
     public func markNotified(_ event: NotificationEvent) {
@@ -183,17 +196,41 @@ public final class UsageStore {
     }
 
     /// Wires notifications: for each fresh reading, the due events go to `deliver`, and only
-    /// the ones it confirms are recorded in the ledger.
+    /// the ones it confirms are recorded in the ledger. The others are due again at the next reading.
     public func notifications(thresholds: @escaping @MainActor () -> [Double],
                               deliver: @escaping @MainActor (NotificationEvent) async -> Bool) {
+        ledger.adoptBaselines(states.values.compactMap(\.lastGood), thresholds: thresholds(), now: now())
         onReading = { [weak self] previous, current in
             guard let self else { return }
-            for event in self.notificationEvents(previous: previous, current: current, thresholds: thresholds()) {
-                let id = UUID()
-                self.deliveries[id] = Task { @MainActor [weak self] in
-                    if await deliver(event) { self?.markNotified(event) }
-                    self?.deliveries[id] = nil
-                }
+            let rule = thresholds()
+            self.ledger.noteResets(in: current, now: self.now())
+            guard let previous else {
+                // The refresh that brought this reading saves the ledger when it ends.
+                self.ledger.recordBaseline(current, thresholds: rule, now: self.now())
+                return
+            }
+            self.send(self.notificationEvents(previous: previous, current: current, thresholds: rule),
+                      previous: previous, deliver: deliver)
+            self.undelivered = self.undelivered.filter { $0.value.expires > self.now() }
+            for (key, missed) in self.undelivered where missed.previous.source == current.source {
+                let again = self.notificationEvents(previous: missed.previous, current: current, thresholds: rule)
+                self.send(again.filter { $0.keys == [key] }, previous: missed.previous, deliver: deliver)
+            }
+        }
+    }
+
+    private func send(_ events: [NotificationEvent], previous: Reading,
+                      deliver: @escaping @MainActor (NotificationEvent) async -> Bool) {
+        for event in events {
+            delivering.formUnion(event.keys)
+            let id = UUID()
+            deliveries[id] = Task { @MainActor [weak self] in
+                let delivered = await deliver(event)
+                guard let self else { return }
+                if delivered { self.markNotified(event) }
+                if event.isBack { self.undelivered[event.keys[0]] = delivered ? nil : (previous, event.expires) }
+                self.delivering.subtract(event.keys)
+                self.deliveries[id] = nil
             }
         }
     }
@@ -233,6 +270,7 @@ public final class UsageStore {
             // Readings of extra accounts that are gone (removed here or by another process's list).
             disk.lastGood = disk.lastGood.filter { $0.key.account == nil || providers[$0.key] != nil }
             disk.ledger.fired.merge(ledger.fired) { max($0, $1) }
+            disk.ledger.hasBaselines = ledger.hasBaselines ?? disk.ledger.hasBaselines
             merged = disk
         }
         if let merged {

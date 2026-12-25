@@ -144,8 +144,33 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
         #expect(allOn.initialEnabledSources == Set(accounts.sources))
     }
 
+    /// `wane --resume`, or a pause recorded by an ordinary `wane` run, before the app's first launch.
+    @Test func stateWrittenByTheCLIAloneIsNotAnExistingInstall() throws {
+        let home = try FakeHome()
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = StateStore(url: home.paths.stateFile)
+        func plan() -> FirstLaunchPlan {
+            OnboardingPolicy.evaluate(
+                snapshot: FirstLaunchSnapshot.capture(defaults: defaults, paths: home.paths, accounts: Accounts(), sample: false),
+                allSources: Accounts().sources
+            )
+        }
+        try state.update { $0.paused.insert(.gemini) }
+        #expect(plan().needsOnboarding)
+        #expect(plan().initialEnabledSources.isEmpty)
+        try state.resume(.gemini)
+        #expect(FileManager.default.fileExists(atPath: state.url.path))
+        #expect(plan().needsOnboarding)
+        // The marker decides on its own.
+        OnboardingStorage.markCompleted(defaults: defaults)
+        #expect(!plan().needsOnboarding)
+    }
+
     @Test func existingInstallationsDetectedByFilesOrSavedPreferencesSkipOnboarding() throws {
         let accounts = Accounts()
+        // Only the app saves readings and ledger keys.
+        let used = PersistedState(lastGood: [.claude: Reading(provider: .claude, plan: nil, windows: [], fetchedAt: Date())])
 
         // 1. Existing state.json (e.g. 0.1.0 upgrade with no disabledProviders key).
         do {
@@ -153,7 +178,7 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
             defer { try? FileManager.default.removeItem(at: home.root) }
             let (defaults, suite) = makeIsolatedDefaults()
             defer { defaults.removePersistentDomain(forName: suite) }
-            try StateStore(url: home.paths.stateFile).save(PersistedState())
+            try StateStore(url: home.paths.stateFile).save(used)
             let plan = OnboardingPolicy.evaluate(
                 snapshot: FirstLaunchSnapshot.capture(defaults: defaults, paths: home.paths, accounts: accounts, sample: false),
                 allSources: accounts.sources
@@ -168,7 +193,7 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
             defer { try? FileManager.default.removeItem(at: home.root) }
             let (defaults, suite) = makeIsolatedDefaults()
             defer { defaults.removePersistentDomain(forName: suite) }
-            try home.write("{}", to: "Library/Application Support/Wane/state.json")
+            try StateStore(url: home.root.appendingPathComponent("Library/Application Support/Wane/state.json")).save(used)
             home.paths.adoptOldSupportFolder()
             let plan = OnboardingPolicy.evaluate(
                 snapshot: FirstLaunchSnapshot.capture(defaults: defaults, paths: home.paths, accounts: accounts, sample: false),
@@ -178,13 +203,13 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
             #expect(plan.initialEnabledSources == Set(accounts.sources))
         }
 
-        // 3. Pause backup file alone.
+        // 3. Ledger keys alone.
         do {
             let home = try FakeHome()
             defer { try? FileManager.default.removeItem(at: home.root) }
             let (defaults, suite) = makeIsolatedDefaults()
             defer { defaults.removePersistentDomain(forName: suite) }
-            try home.write(#"["gemini"]"#, to: "Library/Application Support/WaneBar/state.json.pauses")
+            try StateStore(url: home.paths.stateFile).update { $0.ledger.fired["gemini/weekly/10080/1/0.2"] = Date() }
             let plan = OnboardingPolicy.evaluate(
                 snapshot: FirstLaunchSnapshot.capture(defaults: defaults, paths: home.paths, accounts: accounts, sample: false),
                 allSources: accounts.sources

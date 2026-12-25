@@ -8,12 +8,17 @@ public struct ProcessSpec: Sendable {
     public var environment: [String: String]
     /// Pipe stdin so lines can be sent; otherwise stdin is /dev/null.
     public var interactive: Bool
+    /// A folder to run in that outlives the child: created if missing, never removed. Nil gives the
+    /// child a new temporary one, removed when it ends.
+    public var persistentDirectory: URL?
 
-    public init(executable: URL, arguments: [String], environment: [String: String], interactive: Bool) {
+    public init(executable: URL, arguments: [String], environment: [String: String], interactive: Bool,
+                persistentDirectory: URL? = nil) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
         self.interactive = interactive
+        self.persistentDirectory = persistentDirectory
     }
 }
 
@@ -39,6 +44,8 @@ public final class ChildProcess: @unchecked Sendable {
     public let pid: pid_t
     public var processGroup: pid_t { pid }
     public let workingDirectory: URL
+    /// The working directory when it is this child's own to remove; nil for a persistent one.
+    private let temporaryDirectory: URL?
     private let registry: ChildRegistry
 
     private let lock = NSLock()
@@ -69,17 +76,36 @@ public final class ChildProcess: @unchecked Sendable {
     private var termination: Task<Void, Never>?
 
     public static func launch(_ spec: ProcessSpec, registry: ChildRegistry = .shared) throws -> ChildProcess {
+        try launch(spec, registry: registry, temporaryRoot: FileManager.default.temporaryDirectory, openPipe: { pipe(&$0) })
+    }
+
+    /// `temporaryRoot` and `openPipe` let tests make a pipe fail and look at what is left behind.
+    static func launch(_ spec: ProcessSpec, registry: ChildRegistry, temporaryRoot: URL,
+                       openPipe: (inout [Int32]) -> Int32) throws -> ChildProcess {
         guard FileManager.default.isExecutableFile(atPath: spec.executable.path) else { throw SpawnError.notExecutable }
         // Counted from before the spawn until the child is registered, so quitting cannot miss it.
         guard registry.beginLaunch() else { throw SpawnError.closing }
         var registered = false
         defer { if !registered { registry.endLaunch() } }
-        let cwd = FileManager.default.temporaryDirectory.appendingPathComponent("wane-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: false)
+        let cwd: URL, temporary: URL?
+        if let persistent = spec.persistentDirectory {
+            try FileManager.default.createDirectory(at: persistent, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            (cwd, temporary) = (persistent, nil)
+        } else {
+            cwd = temporaryRoot.appendingPathComponent("wane-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: false)
+            temporary = cwd
+        }
 
         var stdinPipe: [Int32] = [-1, -1], stdoutPipe: [Int32] = [-1, -1], stderrPipe: [Int32] = [-1, -1]
-        if spec.interactive { guard pipe(&stdinPipe) == 0 else { throw SpawnError.failed(errno) } }
-        guard pipe(&stdoutPipe) == 0, pipe(&stderrPipe) == 0 else { throw SpawnError.failed(errno) }
+        func abandon(_ code: Int32) -> SpawnError {
+            for fd in stdinPipe + stdoutPipe + stderrPipe where fd >= 0 { close(fd) }
+            if let temporary { try? FileManager.default.removeItem(at: temporary) }
+            return .failed(code)
+        }
+        if spec.interactive { guard openPipe(&stdinPipe) == 0 else { throw abandon(errno) } }
+        guard openPipe(&stdoutPipe) == 0, openPipe(&stderrPipe) == 0 else { throw abandon(errno) }
 
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
@@ -125,29 +151,27 @@ public final class ChildProcess: @unchecked Sendable {
 
         var pid: pid_t = 0
         let result = posix_spawn(&pid, spec.executable.path, &actions, &attributes, argv, envp)
+        guard result == 0 else { throw abandon(result) }
         for fd in [stdinPipe[0], stdoutPipe[1], stderrPipe[1]] where fd >= 0 { close(fd) }
-        guard result == 0 else {
-            for fd in [stdinPipe[1], stdoutPipe[0], stderrPipe[0]] where fd >= 0 { close(fd) }
-            try? FileManager.default.removeItem(at: cwd)
-            throw SpawnError.failed(result)
-        }
         if spec.interactive {
             // Writing to a child that already exited must return EPIPE, not kill the app.
             _ = fcntl(stdinPipe[1], F_SETNOSIGPIPE, 1)
         }
         let child = ChildProcess(pid: pid, stdin: stdinPipe[1], stdout: stdoutPipe[0], stderr: stderrPipe[0], cwd: cwd,
-                                 registry: registry, keepsLines: spec.interactive)
+                                 temporary: temporary, registry: registry, keepsLines: spec.interactive)
         registry.add(child)
         registered = true
         return child
     }
 
-    private init(pid: pid_t, stdin: Int32, stdout: Int32, stderr: Int32, cwd: URL, registry: ChildRegistry, keepsLines: Bool) {
+    private init(pid: pid_t, stdin: Int32, stdout: Int32, stderr: Int32, cwd: URL, temporary: URL?,
+                 registry: ChildRegistry, keepsLines: Bool) {
         self.pid = pid
         self.keepsLines = keepsLines
         self.registry = registry
         self.stdinFD = stdin
         self.workingDirectory = cwd
+        self.temporaryDirectory = temporary
         for fd in [stdout, stderr] { _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) }
         stdoutSource = makeReader(stdout) { [weak self] data in self?.receiveStdout(data) }
         stderrSource = makeReader(stderr) { [weak self] data in self?.receiveStderr(data) }
@@ -347,7 +371,7 @@ public final class ChildProcess: @unchecked Sendable {
         return signal == 0 ? (status >> 8) & 0xFF : 128 + signal
     }
 
-    /// SIGTERM to the group, SIGKILL after `grace`, reap, close pipes, remove the working directory.
+    /// SIGTERM to the group, SIGKILL after `grace`, reap, close pipes, remove a temporary working directory.
     /// A second caller waits for the first one to finish.
     public func terminate(grace: TimeInterval = 2) async {
         let task: Task<Void, Never> = lock.withLock {
@@ -378,8 +402,12 @@ public final class ChildProcess: @unchecked Sendable {
         kill(-processGroup, SIGKILL)
         stdoutSource?.cancel()
         stderrSource?.cancel()
-        try? FileManager.default.removeItem(at: workingDirectory)
+        removeTemporaryDirectory()
         registry.remove(self)
+    }
+
+    fileprivate func removeTemporaryDirectory() {
+        if let temporaryDirectory { try? FileManager.default.removeItem(at: temporaryDirectory) }
     }
 }
 
@@ -446,7 +474,7 @@ public final class ChildRegistry: @unchecked Sendable {
         let all = lock.withLock { Array(children.values) }
         for child in all {
             kill(-child.pid, SIGKILL)
-            try? FileManager.default.removeItem(at: child.workingDirectory)
+            child.removeTemporaryDirectory()
         }
     }
 

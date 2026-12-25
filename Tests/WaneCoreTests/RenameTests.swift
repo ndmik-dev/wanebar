@@ -6,7 +6,7 @@ import Testing
 /// the pauses or the notification ledger.
 @Suite struct SupportFolderRenameTests {
     private func home() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-home-\(UUID().uuidString)")
+        let url = testFolder.appendingPathComponent("wane-home-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }

@@ -22,12 +22,15 @@ public struct FirstLaunchSnapshot: Sendable, Equatable {
             return Self(isSampleMode: true, isExistingInstallation: false,
                         savedDisabledProviders: nil, availableProviders: [])
         }
+        // Installs older than the marker are known by what only the app writes. A state file alone
+        // proves nothing: the `wane` CLI creates one too, but never with readings or ledger keys.
         let keys = [OnboardingKeys.disabledProviders, OnboardingKeys.notifyRule, OnboardingKeys.intervalMinutes]
-        let files = [paths.stateFile, paths.stateFile.appendingPathExtension("pauses"), paths.accountsFile]
+        let state = StateStore(url: paths.stateFile).load()
         let existing = defaults.bool(forKey: OnboardingKeys.completed)
             || keys.contains { defaults.object(forKey: $0) != nil }
+            || !state.lastGood.isEmpty || !state.ledger.fired.isEmpty
             || !accounts.extra.isEmpty || !accounts.defaultLabels.isEmpty
-            || files.contains { FileManager.default.fileExists(atPath: $0.path) }
+            || FileManager.default.fileExists(atPath: paths.accountsFile.path)
         return Self(isSampleMode: false, isExistingInstallation: existing,
                     savedDisabledProviders: defaults.stringArray(forKey: OnboardingKeys.disabledProviders),
                     availableProviders: existing ? [] : paths.availableProviders)
@@ -170,6 +173,12 @@ public enum OnboardingStorage {
     ) {
         defaults.set(outcome.disabledRawValues, forKey: OnboardingKeys.disabledProviders)
         defaults.set(notifyRuleRawValue, forKey: OnboardingKeys.notifyRule)
+        markCompleted(defaults: defaults)
+    }
+
+    /// Also written for an install recognised without the marker, so later launches do not depend
+    /// on `state.json` staying readable.
+    public static func markCompleted(defaults: UserDefaults) {
         defaults.set(true, forKey: OnboardingKeys.completed)
     }
 }

@@ -52,7 +52,7 @@ private func reading(_ provider: Provider, _ remaining: Double, at date: Date, r
 }
 
 private func tempStore() -> StateStore {
-    StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-store-\(UUID().uuidString)/state.json"))
+    StateStore(url: testFolder.appendingPathComponent("wane-store-\(UUID().uuidString)/state.json"))
 }
 
 @MainActor
@@ -263,6 +263,20 @@ private func tempStore() -> StateStore {
         #expect(claude.calls == 2)
     }
 
+    /// Enabling one source or resuming one provider asks only that one.
+    @Test func refreshCanBeLimitedToSomeSources() async {
+        let clock = Clock()
+        let claude = ScriptedProvider(.claude, [reading(.claude, 0.9, at: clock.now)])
+        let codex = ScriptedProvider(.codex, [reading(.codex, 0.9, at: clock.now)])
+        let store = makeStore([claude, codex], clock: clock)
+        await store.refresh(.manual, only: [.codex])
+        #expect(claude.calls == 0)
+        #expect(codex.calls == 1)
+        store.enabled.remove(.codex)
+        await store.refresh(.manual, only: [.codex])
+        #expect(codex.calls == 1)
+    }
+
     @Test func disabledProviderIsNotAsked() async {
         let clock = Clock()
         let claude = ScriptedProvider(.claude, [reading(.claude, 0.9, at: clock.now)])
@@ -312,7 +326,7 @@ private func tempStore() -> StateStore {
 @Suite struct StoreNotificationTests {
     @Test func ledgerSurvivesRelaunchSoNothingRepeats() async throws {
         let clock = Clock()
-        let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-store-\(UUID().uuidString)/state.json"))
+        let state = StateStore(url: testFolder.appendingPathComponent("wane-store-\(UUID().uuidString)/state.json"))
         let reset = clock.now.addingTimeInterval(3 * 86400)
         func gemini(_ remaining: Double) -> Result<Reading, FetchError> {
             .success(Reading(provider: .gemini, plan: nil, windows: [

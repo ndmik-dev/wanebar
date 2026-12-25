@@ -18,7 +18,8 @@ spec wins.
 2. WaneBar makes no network requests of its own, except the single Venice
    balance request of §3.6. No telemetry, no update check.
 3. Every subprocess runs in its own process group with a timeout, a minimal
-   environment (§3.1) and an empty temporary working directory. Its stdin is
+   environment (§3.1) and an empty working directory: a temporary one per
+   call, except OpenCode's, which is one persistent folder (§3.1). Its stdin is
    closed or owned by WaneBar. Stdout and stderr are drained concurrently and
    capped. The whole group is terminated (SIGTERM, then SIGKILL after 2 s) and
    reaped when WaneBar has its answer, on timeout, and on quit. At most one
@@ -32,9 +33,9 @@ spec wins.
    CLI is new enough to have it; a post-check pauses Gemini if the answer
    ever reports a turn or tokens (§3.4).
 4. WaneBar writes only inside `~/Library/Application Support/WaneBar/` (`state.json`,
-   `state.json.pauses`, `accounts.json`, locks), its own
+   `state.json.pauses`, `accounts.json`, locks, the empty `opencode-cwd/`), its own
    `UserDefaults`, and the empty per-call working directories of §3.1 under
-   `$TMPDIR`, each removed when its call ends. (The debug render of
+   `$TMPDIR`, each removed when its call ends or fails to start. (The debug render of
    `WANE_SAMPLE=1 WANE_RENDER=<dir>` writes only under `/tmp` or `$TMPDIR`
    and never touches preferences.) Outside the CLIs themselves it reads only
    the Venice API key from the Keychain through `/usr/bin/security` (§3.6),
@@ -58,8 +59,8 @@ Balance       { usd: Double, diem: Double }      (Venice only; no maximum, never
 Reading       { provider, account: String?, plan: String?, windows: [Window], balance: Balance?, fetchedAt: Date }
 SourceID      { provider, account: String? }   raw "codex", or "codex:<id>" for an extra account
 FetchError    = notInstalled | signedOut | timedOut | exited | malformed
-              | noWindows | outdated | guardTripped
-ProviderState { lastGood: Reading?, error: FetchError?, errorAt: Date?, nextAttempt: Date }
+              | noWindows | outdated | guardTripped | accountMissing
+ProviderState { lastGood: Reading?, error: FetchError?, lastAttempt: Date?, nextAttempt: Date, failures: Int }
 ```
 
 `remaining` is the fraction left, clamped to 0…1, everywhere in the code and
@@ -148,7 +149,12 @@ plus the profile variable for extra accounts (§2.1) and the per-provider
 variables below. Verified on 2026-11-30: all three
 calls answer with exactly this environment from an empty directory.
 
-Every child runs in a new empty temporary directory, removed afterwards.
+Every child runs in a new empty temporary directory, removed afterwards,
+except OpenCode. OpenCode records each folder it runs in as a project in its
+own database, so a new folder per check would add a row every few minutes.
+All its checks run in `~/Library/Application Support/WaneBar/opencode-cwd/`:
+created with mode 0700 when missing, kept empty by WaneBar, and never removed,
+whether a check ends, times out, fails to start or is stopped by quitting.
 
 ### 3.2 Claude — `get_usage` control request
 
@@ -258,7 +264,8 @@ token store to the CLI's default.
 
 A tripped guard pauses that provider (Claude's cost check too): it is not
 started again, by the app or the `wane` CLI, until the owner resumes it in
-Settings or with `wane --resume <provider>`. The pause is stored in
+Settings or with `wane --resume <provider>`, which writes nothing when the
+provider is not paused. The pause is stored in
 `state.json`, which is the one record of pauses: the provider checks it and
 records a new trip while it still holds the provider lock (§1.3), and the
 app mirrors it before every refresh and after every write, so a resume
@@ -339,6 +346,8 @@ Everything else in the answer (rate limits, tier, epoch) is ignored.
   5 min (setting: 2, 5, 10, 15 min).
 - Also refresh: at launch, on wake from sleep, on ⌘R or the refresh button,
   and when the popover opens and the last attempt is older than 60 s.
+  Turning a source on asks only that source; Resume asks only the sources of
+  that provider.
 - On quit, in-flight children are terminated (§1.3) before exit.
 - A failure keeps `lastGood` and sets `error`. Retry that source after 1,
   2, then 5 min, then at the normal interval.
@@ -350,7 +359,7 @@ Everything else in the answer (rate limits, tier, epoch) is ignored.
   pause is never lost with it. The app and the
   CLI change it only under an exclusive lock on `state.lock` next to it
   (read, merge, write), so neither loses the other's pauses or ledger keys.
-  Every write drops ledger keys older than 8 days.
+  Every write drops old ledger keys (§7).
 - A reading is **stale** when `now - fetchedAt > max(2 × interval, 15 min)`,
   or when `fetchedAt` is more than a minute in the future (the clock was set
   back). A tick is also due when `now` is before the last attempt, so a
@@ -463,6 +472,7 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   - `exited` / `malformed`: "<CLI> returned an error." / "<CLI> returned
     something WaneBar cannot read."
   - `noWindows`: "<CLI> reported no limits."
+  - `accountMissing`: "Account folder not found. Check it in Settings."
   - `outdated`: "<CLI> is too old to report quota. Update it to 1.5.22 or
     later."
   - `guardTripped`: "Paused: <CLI> may have used the model for a quota
@@ -478,7 +488,12 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
 On first launch, preselect installed CLIs without running them. The user
 can change the selection, rescan and enable alerts or launch at login before
 starting checks. Venice is opt-in.
-Saved provider choices and existing installations keep their configuration.
+Finishing setup writes the marker `onboardingCompleted` to `UserDefaults`; with
+it, setup is not shown again. An installation without the marker counts as
+existing, keeps its configuration and gets the marker on launch if it has
+something the `wane` CLI does not write: saved preferences, `accounts.json`, or
+readings or ledger keys in `state.json`. A `state.json` or a pause alone, which
+the CLI can create before the app's first launch, does not skip setup.
 Changing the interval reschedules normal checks and preserves active retry delays.
 
 Providers shows a switch per source, the available plan and any error.
@@ -495,23 +510,38 @@ Settings below the picker. Recheck on opening Settings and returning to the app.
 `UNUserNotificationCenter`. Permission is requested when notifications are
 enabled during setup or later in Settings.
 
-Transitions compare a fresh reading with the previous reading of the same
-window (§2 identity), which may come from `state.json`. With no previous
-reading the fresh one is only a baseline: nothing fires.
+The first reading of a source, after install or after it is turned on, is
+only a baseline: nothing fires, and the thresholds a window is already under
+are recorded as known for its cycle (`…/<threshold>/baseline`), so the next
+refresh stays silent too. After a relaunch the reading in `state.json` counts
+as the previous one. With alerts off no baseline is recorded: turning them on
+announces what is low at the next refresh. The first launch after an update
+from a build that kept no baselines records one from the stored readings, once
+(`ledger.hasBaselines`), so the update itself announces nothing old.
 
-- Crossing: within one known cycle that has not ended (both readings have
-  the same `resetsAt` minute, and it is still ahead), `remaining` went from
-  above a threshold to at or below it. Windows are matched by identity, and
-  by order when one reading has several windows with the same identity. If one step crosses several (21% → 4%), one notification for
-  the lowest; all crossed thresholds are recorded. Title "Gemini weekly at
+- Low: a window is at or below a threshold, its cycle is known and has not
+  ended (`resetsAt` is ahead), and this cycle has no ledger key for that
+  threshold. The previous value does not matter: a window that reset and ran
+  low again while the Mac slept (90% → 15%) still alerts. Windows are matched by identity, and
+  by order when one reading has several windows with the same identity. If the window is under several thresholds, one notification for
+  the lowest; all of them are recorded. A reset time that moves before the
+  cycle has ended is the same cycle, for alerts sent, alerts being delivered
+  and baselines alike: a CLI that shifts `resetsAt` must not repeat alerts.
+  A window seen above the threshold with a later reset did reset early; this
+  is recorded (`…/<threshold>/over`) and the next low alerts again. Title "Gemini weekly at
   18%" (with the source name: "Codex Personal weekly at 4%"), body "Resets Thu 8:00 am." (§5.2).
 - Back: the cycle changed (new `resetsAt` later than the old one), the old
-  cycle had crossed a threshold, and `remaining` is higher than before.
+  cycle had an alert, and `remaining` is higher than before and above every
+  threshold. A window already low again gets only the low notification.
   Title "Codex 5h window is back", body "<actual>% now. It was at 4% before
   the reset."
 - Ledger key `windowIdentity/cycle/threshold` (or `/back`); each key fires
-  once. A key is written only after `add(_:)` succeeds. Keys older than 8
-  days are dropped.
+  once. A key is written only after `add(_:)` succeeds. A notification that
+  failed is sent again at the next reading of that source until its window
+  resets; while one is being delivered, it is not sent a second time.
+  A failed "back" is remembered only until WaneBar quits.
+- Keys are dropped after 8 days, monthly ones after 32, but never earlier
+  than 8 days after their cycle ends.
 
 ## 8. Packaging
 
@@ -536,7 +566,8 @@ raw `SourceID`; an extra account's reading has `account`, and a `labels`
 map from raw `SourceID` to name appears only when extra accounts exist).
 With extra accounts each line is named: `Codex Personal  Week  99%  ...`.
 The CLI reads `accounts.json` for its sources;
-`wane --resume <provider>` lifts a guard pause. Exit 0 if at least one
+`wane --resume <provider>` lifts a guard pause, or says the provider is not
+paused. Exit 0 if at least one
 provider answered. Ctrl-C kills the CLIs' process groups at once.
 
 ## 9. Later, not in plan 1

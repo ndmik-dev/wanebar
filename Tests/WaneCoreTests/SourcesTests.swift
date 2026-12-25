@@ -12,7 +12,7 @@ private func weekly(_ remaining: Double, account: String? = nil, at date: Date, 
 }
 
 private func tempState() -> StateStore {
-    StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-src-\(UUID().uuidString)/state.json"))
+    StateStore(url: testFolder.appendingPathComponent("wane-src-\(UUID().uuidString)/state.json"))
 }
 
 @Suite struct SourceKeyTests {
@@ -33,7 +33,7 @@ private func tempState() -> StateStore {
     /// An earlier build's file: plain provider keys and ledger keys load into the default sources,
     /// and a crossing it already announced is not announced again.
     @Test func oldStateLoadsIntoDefaultSources() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-old-\(UUID().uuidString).json")
+        let url = testFolder.appendingPathComponent("wane-old-\(UUID().uuidString).json")
         let reset = now.addingTimeInterval(86400)
         let reading = weekly(0.18, at: now, reset: reset)
         let cycle = try #require(reading.windows.first?.cycle)

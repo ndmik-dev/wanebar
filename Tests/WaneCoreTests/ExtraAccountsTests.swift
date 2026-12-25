@@ -6,7 +6,7 @@ private let claudeID = "7c41be09"
 private let claudeSide = SourceID(.claude, account: claudeID)
 
 private func tempHome() throws -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-extra-\(UUID().uuidString)")
+    let url = testFolder.appendingPathComponent("wane-extra-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
@@ -254,7 +254,7 @@ private func usageLine(cost: Double = 0) throws -> String {
         let clock = Clock()
         let work = ScriptedProvider(.claude, [.failure(.signedOut)])
         let side = ScriptedProvider(.claude, account: claudeID, [.success(weekly(0.9, account: claudeID, at: clock.now))])
-        let state = StateStore(url: FileManager.default.temporaryDirectory
+        let state = StateStore(url: testFolder
             .appendingPathComponent("wane-claude-\(UUID().uuidString)/state.json"))
         let store = UsageStore(providers: [work, side], stateStore: state, interval: 300, now: { clock.now })
         store.enabled.insert(claudeSide)

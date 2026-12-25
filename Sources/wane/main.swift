@@ -21,8 +21,7 @@ if arguments.first == "--resume" {
     guard arguments.count == 2, let provider = Provider(rawValue: arguments[1]) else {
         FileHandle.standardError.write(Data("\(usage)\n".utf8)); exit(2)
     }
-    try store.update { $0.paused.remove(provider) }
-    print("\(provider.name) resumed.")
+    print(try store.resume(provider) ? "\(provider.name) resumed." : "\(provider.name) is not paused.")
     exit(0)
 }
 guard arguments.allSatisfy({ $0 == "--json" }) else {

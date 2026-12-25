@@ -74,7 +74,7 @@ final class CountingProvider: UsageProvider, @unchecked Sendable {
 
 @Suite struct PauseTests {
     @Test func trippedProviderIsNotAskedAgainAcrossRuns() async throws {
-        let store = StateStore(url: FileManager.default.temporaryDirectory
+        let store = StateStore(url: testFolder
             .appendingPathComponent("wane-state-\(UUID().uuidString)/state.json"))
         let gemini = CountingProvider(.gemini, .failure(.guardTripped))
         let codex = CountingProvider(.codex, .failure(.exited))
@@ -94,7 +94,7 @@ final class CountingProvider: UsageProvider, @unchecked Sendable {
     }
 
     @Test func unreadableFieldDoesNotLiftAPause() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
+        let url = testFolder.appendingPathComponent("wane-state-\(UUID().uuidString).json")
         let json = #"{"paused":["gemini","later"],"lastGood":42,"ledger":{"fired":{"k":"2026-11-30T12:00:00Z"}}}"#
         try Data(json.utf8).write(to: url)
         let state = StateStore(url: url).load()
@@ -105,7 +105,7 @@ final class CountingProvider: UsageProvider, @unchecked Sendable {
 
     /// One bad entry drops only itself: a null among the pauses, an unknown or unreadable reading.
     @Test func unreadableEntryDropsOnlyItself() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
+        let url = testFolder.appendingPathComponent("wane-state-\(UUID().uuidString).json")
         let reading = Reading(provider: .claude, plan: "Max", windows: [
             Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: Date(timeIntervalSince1970: 1_800_000_000))
         let claude = String(decoding: try JSONEncoder.wane.encode(reading), as: UTF8.self)
@@ -117,7 +117,7 @@ final class CountingProvider: UsageProvider, @unchecked Sendable {
     }
 
     @Test func corruptStateIsEmpty() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
+        let url = testFolder.appendingPathComponent("wane-state-\(UUID().uuidString).json")
         try Data("{ nope".utf8).write(to: url)
         #expect(StateStore(url: url).load() == PersistedState())
     }

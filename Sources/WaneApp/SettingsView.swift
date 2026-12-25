@@ -147,10 +147,7 @@ struct SettingsView: View {
                 }
             }
             if enabled && model.store.paused.contains(source.provider) {
-                Button("Resume") {
-                    model.store.resume(source.provider)
-                    model.refresh(.manual)
-                }.controlSize(.small)
+                Button("Resume") { model.resume(source.provider) }.controlSize(.small)
             }
             Toggle(name, isOn: Binding(get: { model.store.enabled.contains(source) }, set: { model.setEnabled(source, $0) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)

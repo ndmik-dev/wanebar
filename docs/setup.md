@@ -17,9 +17,9 @@ After installing a CLI, enable it in Settings and press ⌘R in the popover.
 
 ## Standalone CLI
 
-To keep it on your PATH, build with `swift build -c release` and copy `.build/release/wane` to `~/.local/bin`.
+Homebrew installs `wane` for you. From a source checkout, build with `swift build -c release` and copy `.build/release/wane` to `~/.local/bin`.
 
-The app and CLI look for the Venice key in Keychain under the `wane` service first, then `agent-sync`.
+The app and CLI read the Venice key from the Keychain item with service `wane` and account `venice`.
 
 ## Development
 

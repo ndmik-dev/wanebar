@@ -33,6 +33,9 @@ public struct Paths: Sendable {
     var lockDirectory: URL { supportFolder.appendingPathComponent("locks") }
     public var stateFile: URL { supportFolder.appendingPathComponent("state.json") }
     public var accountsFile: URL { supportFolder.appendingPathComponent("accounts.json") }
+    /// OpenCode records every folder it runs in as a project in its own database, so all its checks
+    /// share this one: a new folder per check would add a row each time (SPEC §3.1).
+    var openCodeDirectory: URL { supportFolder.appendingPathComponent("opencode-cwd", isDirectory: true) }
 
     /// The app used to be called Wane: its folder moves to the new name once, unless the new one
     /// already exists. A failed move leaves both alone; the app then starts from an empty state.
@@ -338,7 +341,8 @@ public struct OpenCodeProvider: UsageProvider {
         guard let binary = paths.binary("opencode") else { return .failure(.notInstalled) }
         guard let extra = accountEnvironment(account, paths: paths) else { return .failure(.accountMissing) }
         let spec = ProcessSpec(executable: binary, arguments: Self.arguments,
-                               environment: paths.environment(for: binary, extra: extra), interactive: false)
+                               environment: paths.environment(for: binary, extra: extra), interactive: false,
+                               persistentDirectory: paths.openCodeDirectory)
         let deadline = DispatchTime.now() + timeout
         let result = await withChild(provider, spec, paths: paths, until: deadline) { child in
             guard let output = await child.collect(until: deadline) else { return .failure(.timedOut) }
@@ -445,7 +449,7 @@ extension Accounts {
             case .codex: return [CodexProvider(paths: paths)] + accounts.map { CodexProvider(account: $0, paths: paths) }
             case .gemini: return [GeminiProvider(paths: paths)]
             case .opencode: return [OpenCodeProvider(paths: paths)] + accounts.map { OpenCodeProvider(account: $0, paths: paths) }
-            case .venice: return [VeniceProvider()]
+            case .venice: return [VeniceProvider(paths: paths)]
             }
         }
     }

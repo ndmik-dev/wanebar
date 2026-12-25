@@ -30,7 +30,7 @@ import Testing
 @Suite struct StoreFollowsRecordedPausesTests {
     @Test func resumeFromTheCLIIsNotUndoneByTheApp() async throws {
         let clock = Clock()
-        let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-sync-\(UUID().uuidString)/state.json"))
+        let state = StateStore(url: testFolder.appendingPathComponent("wane-sync-\(UUID().uuidString)/state.json"))
         let ok: Result<Reading, FetchError> = .success(Reading(provider: .gemini, plan: nil, windows: [
             Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: clock.now))
         let gemini = ScriptedProvider(.gemini, [.failure(.guardTripped), ok])
@@ -53,7 +53,7 @@ import Testing
     /// A pause that cannot be written (disk full, no permission) still holds in this process.
     @Test func unsavedPauseHolds() async throws {
         let clock = Clock()
-        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent("wane-blocker-\(UUID().uuidString)")
+        let blocker = testFolder.appendingPathComponent("wane-blocker-\(UUID().uuidString)")
         try Data().write(to: blocker)
         let state = StateStore(url: blocker.appendingPathComponent("state.json"))
         let ok: Result<Reading, FetchError> = .success(Reading(provider: .gemini, plan: nil, windows: [
@@ -73,7 +73,7 @@ import Testing
     /// After the clock is set back, a reading dated in the future must not beat a fresh one on disk.
     @Test func futureReadingOnDiskLosesToAFreshOne() async throws {
         let clock = Clock()
-        let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-fut-\(UUID().uuidString)/state.json"))
+        let state = StateStore(url: testFolder.appendingPathComponent("wane-fut-\(UUID().uuidString)/state.json"))
         let window = Window(kind: .weekly, remaining: 0.9, resetsAt: nil, duration: nil)
         try state.update { $0.lastGood[.claude] = Reading(provider: .claude, plan: nil, windows: [window],
                                                            fetchedAt: clock.now.addingTimeInterval(3600)) }
@@ -87,7 +87,7 @@ import Testing
 
     @Test func resumeClearsAPause() async throws {
         let clock = Clock()
-        let state = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-unc-\(UUID().uuidString)/state.json"))
+        let state = StateStore(url: testFolder.appendingPathComponent("wane-unc-\(UUID().uuidString)/state.json"))
         let ok: Result<Reading, FetchError> = .success(Reading(provider: .gemini, plan: nil, windows: [
             Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: clock.now))
         let gemini = ScriptedProvider(.gemini, [.failure(.guardTripped), ok])
@@ -104,7 +104,7 @@ import Testing
         let clock = Clock()
         let claude = ScriptedProvider(.claude, [.success(Reading(provider: .claude, plan: nil, windows: [
             Window(kind: .weekly, remaining: 0.5, resetsAt: nil, duration: nil)], fetchedAt: clock.now))])
-        let store = UsageStore(providers: [claude], stateStore: StateStore(url: FileManager.default.temporaryDirectory
+        let store = UsageStore(providers: [claude], stateStore: StateStore(url: testFolder
             .appendingPathComponent("wane-st-\(UUID().uuidString).json")), interval: 300, now: { clock.now })
         await store.refresh(.launch)
         #expect(!store.isStale(.claude))

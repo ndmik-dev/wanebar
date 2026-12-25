@@ -7,7 +7,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
 
 @Suite struct CachedReadingValidationTests {
     @Test func corruptValuesAreNormalisedOnLoad() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-state-\(UUID().uuidString).json")
+        let url = testFolder.appendingPathComponent("wane-state-\(UUID().uuidString).json")
         let json = """
         {"paused":[],"lastGood":{"claude":{"provider":"claude","plan":"Max","fetchedAt":"2026-11-30T12:00:00Z","windows":[
           {"kind":"weekly","remaining":2,"duration":604800,"resetsAt":"2026-12-03T00:00:00Z"},
@@ -50,7 +50,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
 
 @Suite(.serialized) struct ProviderLockTests {
     @Test func secondHolderWaitsThenTimesOut() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wane-locks-\(UUID().uuidString)")
+        let dir = testFolder.appendingPathComponent("wane-locks-\(UUID().uuidString)")
         let first = try #require(await ProviderLock.acquire(.gemini, in: dir, until: .now() + 1))
         let started = Date()
         let second = await ProviderLock.acquire(.gemini, in: dir, until: .now() + 0.4)
@@ -87,7 +87,7 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
 @MainActor
 @Suite struct StoreGate2Tests {
     private func tempState() -> StateStore {
-        StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("wane-store-\(UUID().uuidString)/state.json"))
+        StateStore(url: testFolder.appendingPathComponent("wane-store-\(UUID().uuidString)/state.json"))
     }
 
     @Test func pauseWrittenByAnotherProcessIsHonouredAndKept() async throws {

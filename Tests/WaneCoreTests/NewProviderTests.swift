@@ -107,6 +107,26 @@ private let now = Date(timeIntervalSince1970: 1_796_040_000)
         #expect(home.recorded(binary, "args") == ["api", "--standalone", "experimental.usage.limits"])
     }
 
+    /// OpenCode files every working directory as a project, so all checks must share one (SPEC §3.1).
+    @Test func openCodeAlwaysRunsInTheSameEmptyFolder() async throws {
+        let home = try FakeHome()
+        try home.install("opencode", script: "pwd -P >> \"$0.cwds\"\nls -A >> \"$0.found\"\nexit 1\n")
+        for _ in 0..<2 { #expect(await OpenCodeProvider(paths: home.paths, timeout: 5).fetch() == .failure(.exited)) }
+        let cwds = home.recorded(home.bin.appendingPathComponent("opencode"), "cwds")
+        #expect(cwds.count == 2)
+        #expect(Set(cwds).count == 1)
+        #expect(cwds.first?.hasSuffix("/Library/Application Support/WaneBar/opencode-cwd") == true)
+        #expect(home.recorded(home.bin.appendingPathComponent("opencode"), "found").isEmpty)
+        #expect(FileManager.default.fileExists(atPath: home.paths.openCodeDirectory.path))
+    }
+
+    /// The Venice pause and lock must live under the given paths, like every other provider's.
+    @Test func everyProviderGetsTheGivenPaths() throws {
+        let home = try FakeHome()
+        let venice = try #require(Accounts().providers(paths: home.paths).compactMap { $0 as? VeniceProvider }.first)
+        #expect(venice.paths.home == home.root)
+    }
+
     @Test func silentOpenCodeTimesOut() async throws {
         let home = try FakeHome()
         try home.install("opencode", script: "sleep 30\n")

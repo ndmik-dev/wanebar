@@ -67,6 +67,27 @@ public struct StateStore: Sendable {
     /// Read, change and write under an exclusive lock shared by the app and the CLI, so neither
     /// loses what the other wrote in between. Old ledger keys are dropped on the way (SPEC §7).
     public func update(now: Date = Date(), _ body: (inout PersistedState) throws -> Void) throws {
+        try locked {
+            var state = load()
+            let previous = state.paused
+            try body(&state)
+            try write(state, previouslyPaused: previous, now: now)
+        }
+    }
+
+    /// Lifts a pause. False, with nothing written, when the provider is not paused.
+    @discardableResult
+    public func resume(_ provider: Provider, now: Date = Date()) throws -> Bool {
+        try locked {
+            var state = load()
+            let previous = state.paused
+            guard state.paused.remove(provider) != nil else { return false }
+            try write(state, previouslyPaused: previous, now: now)
+            return true
+        }
+    }
+
+    private func locked<T>(_ body: () throws -> T) throws -> T {
         let directory = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let fd = open(directory.appendingPathComponent("state.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
@@ -76,9 +97,12 @@ public struct StateStore: Sendable {
             guard errno == EINTR else { throw CocoaError(.fileWriteUnknown) }
         }
         defer { flock(fd, LOCK_UN) }
-        var state = load()
-        let previous = state.paused
-        try body(&state)
+        return try body()
+    }
+
+    /// Call only under the lock.
+    private func write(_ state: PersistedState, previouslyPaused previous: Set<Provider>, now: Date) throws {
+        var state = state
         state.ledger.prune(now: now)
         // A crash between writes may leave a pause in force, but must never release one.
         let guarded = previous.union(state.paused)

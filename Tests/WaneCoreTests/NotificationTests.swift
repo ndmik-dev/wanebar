@@ -44,6 +44,63 @@ import Testing
         #expect(ledger.events(previous: reading(0.21), current: reading(0.03), thresholds: thresholds, now: now, style: style).isEmpty)
     }
 
+    /// 90% → the window resets while the Mac sleeps → 15%: no two readings straddle 20%.
+    @Test func lowAfterAnUnseenResetFires() {
+        var ledger = NotificationLedger()
+        let before = reading(0.9, provider: .codex, kind: .session, resetsAt: now.addingTimeInterval(-3600))
+        let after = reading(0.15, provider: .codex, kind: .session, resetsAt: now.addingTimeInterval(7200))
+        let events = ledger.events(previous: before, current: after, thresholds: thresholds, now: now, style: style)
+        #expect(events.map(\.title) == ["Codex 5h at 15%"])
+        ledger.record(events[0], at: now)
+        #expect(ledger.events(previous: after, current: after, thresholds: thresholds, now: now, style: style).isEmpty)
+    }
+
+    /// Low again after a reset is a low limit, not good news, and one message is enough.
+    @Test func lowInTheNewCycleWinsOverBack() {
+        var ledger = NotificationLedger()
+        let oldReset = now.addingTimeInterval(-3600)
+        let before = reading(0.04, provider: .codex, kind: .session, resetsAt: oldReset)
+        ledger.fired["codex/session/300/\(before.windows[0].cycle!)/0.05"] = now.addingTimeInterval(-7200)
+        let events = ledger.events(previous: before,
+                                   current: reading(0.15, provider: .codex, kind: .session, resetsAt: now.addingTimeInterval(7200)),
+                                   thresholds: thresholds, now: now, style: style)
+        #expect(events.map(\.title) == ["Codex 5h at 15%"])
+    }
+
+    /// What the first reading was already under stays silent for that cycle; anything lower does not.
+    @Test func baselineSilencesOnlyWhatItSaw() {
+        var ledger = NotificationLedger()
+        let first = reading(0.15)
+        ledger.recordBaseline(first, thresholds: thresholds, now: now)
+        #expect(ledger.events(previous: first, current: reading(0.14), thresholds: thresholds, now: now, style: style).isEmpty)
+        let lower = ledger.events(previous: reading(0.14), current: reading(0.04), thresholds: thresholds, now: now, style: style)
+        #expect(lower.map(\.title) == ["Gemini weekly at 4%"])
+        // Nothing was announced, so the reset is not announced either.
+        let later = now.addingTimeInterval(4 * 86400)
+        #expect(ledger.events(previous: first, current: reading(1, resetsAt: later.addingTimeInterval(7 * 86400)),
+                              thresholds: thresholds, now: later, style: style).isEmpty)
+        // The next cycle is not covered.
+        #expect(ledger.events(previous: first, current: reading(0.1, resetsAt: later.addingTimeInterval(7 * 86400)),
+                              thresholds: thresholds, now: later, style: style).count == 1)
+    }
+
+    /// A reset time that moves on every call would otherwise make a new cycle, and an alert, each time.
+    @Test func movingResetTimeDoesNotRepeatTheAlert() {
+        var ledger = NotificationLedger()
+        func session(_ remaining: Double, _ minutes: Double) -> Reading {
+            reading(remaining, kind: .session, resetsAt: now.addingTimeInterval(minutes * 60))
+        }
+        let events = ledger.events(previous: session(0.3, 300), current: session(0.18, 300), thresholds: thresholds, now: now, style: style)
+        ledger.record(events[0], at: now)
+        let soon = now.addingTimeInterval(300)
+        #expect(ledger.events(previous: session(0.18, 300), current: session(0.17, 305), thresholds: thresholds, now: soon, style: style).isEmpty)
+        // A window seen above the threshold did reset early: a cycle of its own.
+        let back = ledger.events(previous: session(0.17, 300), current: session(1, 600), thresholds: thresholds, now: soon, style: style)
+        #expect(back.map(\.title) == ["Gemini 5h window is back"])
+        ledger.noteResets(in: session(1, 600), now: soon)
+        #expect(ledger.events(previous: session(1, 600), current: session(0.1, 600), thresholds: thresholds, now: soon, style: style).count == 1)
+    }
+
     @Test func claudeResetJitterIsTheSameCycle() {
         var ledger = NotificationLedger()
         let reset = now.addingTimeInterval(86400)
@@ -121,6 +178,17 @@ import Testing
         ledger.fired["y"] = now.addingTimeInterval(-86400)
         ledger.prune(now: now)
         #expect(Array(ledger.fired.keys) == ["y"])
+    }
+
+    /// A 30-day window outlives the 8 days: its key stays while the cycle runs, or the alert repeats.
+    @Test func keysOutliveTheirCycle() {
+        var ledger = NotificationLedger()
+        func key(_ end: Date) -> String { "codex/other/43200/\(Int(end.timeIntervalSince1970 / 60))/0.2" }
+        let running = key(now.addingTimeInterval(5 * 86400)), ended = key(now.addingTimeInterval(-9 * 86400))
+        ledger.fired[running] = now.addingTimeInterval(-20 * 86400)
+        ledger.fired[ended] = now.addingTimeInterval(-20 * 86400)
+        ledger.prune(now: now)
+        #expect(Array(ledger.fired.keys) == [running])
     }
 
     /// A monthly crossing must still be known at the reset, up to a month later.

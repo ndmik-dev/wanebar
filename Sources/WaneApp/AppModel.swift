@@ -91,6 +91,7 @@ final class AppModel {
             let currentLogin = SMAppService.mainApp.status == .enabled
 
             needsOnboarding = plan.needsOnboarding
+            if !plan.needsOnboarding { OnboardingStorage.markCompleted(defaults: defaults) }
             launchAtLogin = currentLogin
             onboardingDraft = OnboardingDraft(detectedProviders: plan.detectedProviders, launchAtLogin: currentLogin)
 
@@ -192,19 +193,25 @@ final class AppModel {
         onCloseOnboarding?()
     }
 
-    func refresh(_ reason: UsageStore.Reason) {
+    func refresh(_ reason: UsageStore.Reason, only sources: Set<SourceID>? = nil) {
         now = Date()
         guard !sample, !needsOnboarding else { return }
-        Task { await store.refresh(reason) }
+        Task { await store.refresh(reason, only: sources) }
+    }
+
+    /// Lifts a safety pause and asks that provider again, the others keep their schedule.
+    func resume(_ provider: Provider) {
+        store.resume(provider)
+        refresh(.manual, only: Set(accounts.sources(of: provider)))
     }
 
     func setEnabled(_ source: SourceID, _ on: Bool) {
         guard !needsOnboarding else { return }
         if on && store.enabled.isEmpty && notifyRule != .off && !sample { notifier.requestPermission() }
-        if on { store.enabled.insert(source) } else { store.enabled.remove(source) }
+        if on { store.enable(source) } else { store.enabled.remove(source) }
         saveDisabled()
         // Enabling a source must never clear a provider-wide safety pause.
-        if on && !store.paused.contains(source.provider) { refresh(.manual) }
+        if on && !store.paused.contains(source.provider) { refresh(.manual, only: [source]) }
     }
 
     private func saveDisabled() {

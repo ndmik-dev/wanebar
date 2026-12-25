@@ -9,7 +9,7 @@ struct FakeHome {
     var paths: Paths { Paths(home: root, binaryDirectories: [bin]) }
 
     init() throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("wane-home-\(UUID().uuidString)")
+        root = testFolder.appendingPathComponent("wane-home-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root.appendingPathComponent("bin"), withIntermediateDirectories: true)
     }
 

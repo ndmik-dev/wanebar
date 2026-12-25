@@ -3,7 +3,7 @@ import Testing
 @testable import WaneCore
 
 private func tempFolder() throws -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("wane-accounts-\(UUID().uuidString)")
+    let url = testFolder.appendingPathComponent("wane-accounts-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
