@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.2](https://github.com/ndmik-dev/wanebar/releases/tag/v0.3.2) · 2026-12-25
+
+- OpenCode checks run in one folder, so WaneBar no longer adds a project to OpenCode's list every few minutes.
+- Get a low limit alert when a limit reset and ran low again while your Mac slept. Each threshold still alerts once per reset.
+- An alert that macOS failed to deliver is sent again at the next check.
+- First-launch setup comes back until you finish it, even if you ran `wane` first.
+- `wane --resume` tells you when a provider is not paused.
+
 ## [0.3.1](https://github.com/ndmik-dev/wanebar/releases/tag/v0.3.1) · 2026-12-19
 
 - The refresh arrow now spins steadily around a fixed centre and fades back to its resting position.
