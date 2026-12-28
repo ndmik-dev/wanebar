@@ -141,7 +141,47 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
             allSources: accounts.sources
         )
         #expect(!allOn.needsOnboarding)
-        #expect(allOn.initialEnabledSources == Set(accounts.sources))
+        #expect(allOn.initialEnabledSources == Set(accounts.sources).subtracting([.anthropic, .krea]))
+    }
+
+    /// An update must not greet the owner with two cards that ask for a sign-in.
+    @Test func providersThatCameWithAnUpdateStartOffAndStayAsTheOwnerLeavesThem() throws {
+        let home = try FakeHome()
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func enabled() -> Set<SourceID> {
+            OnboardingPolicy.evaluate(
+                snapshot: FirstLaunchSnapshot.capture(defaults: defaults, paths: home.paths, accounts: Accounts(), sample: false),
+                allSources: Accounts().sources
+            ).initialEnabledSources
+        }
+        defaults.set(["gemini"], forKey: OnboardingKeys.disabledProviders)
+        #expect(enabled() == [.claude, .codex, .opencode, .venice])
+        OnboardingStorage.adopt(defaults: defaults)
+        #expect(defaults.stringArray(forKey: OnboardingKeys.disabledProviders) == ["gemini", "anthropic", "krea"])
+        #expect(enabled() == [.claude, .codex, .opencode, .venice])
+        // Turned on in Settings, it survives the next launch.
+        defaults.set(["gemini", "anthropic"], forKey: OnboardingKeys.disabledProviders)
+        OnboardingStorage.adopt(defaults: defaults)
+        #expect(enabled() == [.claude, .codex, .opencode, .krea, .venice])
+    }
+
+    @Test func optInProvidersChosenInSetupStayOn() throws {
+        let home = try FakeHome()
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try home.install("ant", script: "exit 1")
+        #expect(home.paths.availableProviders.isEmpty)
+        var draft = OnboardingDraft(detectedProviders: [.claude])
+        draft.setSelected(.krea, true)
+        let outcome = OnboardingPolicy.commit(draft: draft, allSources: Accounts().sources, currentLaunchAtLogin: false)
+        OnboardingStorage.persistCompletion(outcome: outcome, notifyRuleRawValue: "off", defaults: defaults)
+        OnboardingStorage.adopt(defaults: defaults)
+        let plan = OnboardingPolicy.evaluate(
+            snapshot: FirstLaunchSnapshot.capture(defaults: defaults, paths: home.paths, accounts: Accounts(), sample: false),
+            allSources: Accounts().sources
+        )
+        #expect(plan.initialEnabledSources == [.claude, .krea])
     }
 
     /// `wane --resume`, or a pause recorded by an ordinary `wane` run, before the app's first launch.
@@ -184,7 +224,7 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
                 allSources: accounts.sources
             )
             #expect(!plan.needsOnboarding)
-            #expect(plan.initialEnabledSources == Set(accounts.sources))
+            #expect(plan.initialEnabledSources == Set(accounts.sources).subtracting([.anthropic, .krea]))
         }
 
         // 2. Legacy Wane/ support folder adopted before capture.
@@ -200,7 +240,7 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
                 allSources: accounts.sources
             )
             #expect(!plan.needsOnboarding)
-            #expect(plan.initialEnabledSources == Set(accounts.sources))
+            #expect(plan.initialEnabledSources == Set(accounts.sources).subtracting([.anthropic, .krea]))
         }
 
         // 3. Ledger keys alone.
@@ -249,7 +289,7 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
                 allSources: loaded.sources
             )
             #expect(!plan.needsOnboarding)
-            #expect(plan.initialEnabledSources == Set(loaded.sources))
+            #expect(plan.initialEnabledSources == Set(loaded.sources).subtracting([.anthropic, .krea]))
         }
     }
 
@@ -306,7 +346,7 @@ private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: Strin
 
         let outcome = OnboardingPolicy.commit(draft: draft, allSources: accounts.sources, currentLaunchAtLogin: false)
         #expect(outcome.enabledSources == [.claude, .venice])
-        #expect(Set(outcome.disabledRawValues) == ["codex", "gemini", "opencode"])
+        #expect(Set(outcome.disabledRawValues) == ["codex", "gemini", "opencode", "anthropic", "krea"])
         #expect(outcome.enableAlerts)
         #expect(outcome.shouldRequestNotificationPermission)
         #expect(outcome.shouldUpdateLaunchAtLogin)

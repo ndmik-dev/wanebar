@@ -6,6 +6,8 @@ struct OnboardingView: View {
     @Bindable var model: AppModel
     private var draft: OnboardingDraft { model.onboardingDraft }
 
+    private var providers: [Provider] { draft.hasDetectedCLIs ? Provider.allCases : Provider.optIn }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
@@ -28,8 +30,8 @@ struct OnboardingView: View {
                 }
                 .padding(.horizontal, 4)
                 VStack(spacing: 0) {
-                    ForEach(draft.hasDetectedCLIs ? Provider.allCases : [.venice], id: \.self) { provider in
-                        if draft.hasDetectedCLIs && provider != .claude { Divider().padding(.leading, 32) }
+                    ForEach(providers, id: \.self) { provider in
+                        if provider != providers.first { Divider().padding(.leading, 32) }
                         providerRow(provider)
                     }
                 }
@@ -49,22 +51,23 @@ struct OnboardingView: View {
                         Text("At 20% and 5% left, then on reset.").font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("Low limit alerts", isOn: $model.onboardingDraft.alertsEnabled).labelsHidden()
+                    Toggle("Low limit alerts", isOn: $model.onboardingDraft.alertsEnabled)
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
-                .padding(.vertical, 10)
-                Divider()
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                Divider().padding(.leading, 14)
                 HStack {
                     Text("Launch at login").fontWeight(.medium)
                     Spacer()
                     Toggle("Launch at login", isOn: Binding(
                         get: { draft.launchAtLogin },
                         set: { model.onboardingDraft.setLaunchAtLogin($0) }
-                    )).labelsHidden()
+                    ))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
-                .padding(.vertical, 10)
+                .padding(.horizontal, 14).padding(.vertical, 10)
             }
-            .toggleStyle(.switch).controlSize(.small)
-            .padding(.horizontal, 14).settingsPanel()
+            .settingsPanel()
 
             HStack {
                 Button("Not now") { model.dismissOnboarding() }
@@ -80,19 +83,24 @@ struct OnboardingView: View {
     }
 
     private func providerRow(_ provider: Provider) -> some View {
-        let available = draft.detectedProviders.contains(provider) || provider == .venice
+        let available = draft.detectedProviders.contains(provider) || Provider.optIn.contains(provider)
         let label = switch provider {
         case .claude: "Claude Code"
         case .opencode: "OpenCode Go"
         default: provider.name
         }
+        let note: String? = switch provider {
+        case .gemini: "Antigravity"
+        case .anthropic: "Set up in Settings"
+        case .krea: "Connect in Settings"
+        case .venice: "Requires a Keychain API key"
+        default: nil
+        }
         return HStack(spacing: 10) {
             Circle().fill(Palette.dot(provider)).frame(width: 8, height: 8)
             Text(label).fontWeight(.medium)
-            if provider == .gemini {
-                Text("Antigravity").font(.callout).foregroundStyle(.secondary)
-            } else if provider == .venice {
-                Text("Requires a Keychain API key").font(.callout).foregroundStyle(.secondary)
+            if let note {
+                Text(note).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
             if available || draft.selectedProviders.contains(provider) {

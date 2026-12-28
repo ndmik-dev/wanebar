@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- See what is left of your Claude plan's monthly API credit, estimated from Anthropic's cost report.
+- Track Krea compute units. Connect in Settings with your browser.
+
 ## [0.3.2](https://github.com/ndmik-dev/wanebar/releases/tag/v0.3.2) · 2026-12-25
 
 - OpenCode checks run in one folder, so WaneBar no longer adds a project to OpenCode's list every few minutes.

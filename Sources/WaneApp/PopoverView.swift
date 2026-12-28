@@ -9,6 +9,8 @@ enum Palette {
         case .codex: Color(red: 0x10 / 255, green: 0xA3 / 255, blue: 0x7F / 255)
         case .gemini: Color(red: 0x7B / 255, green: 0x8C / 255, blue: 0xFF / 255)
         case .opencode: Color(red: 0x32 / 255, green: 0xAD / 255, blue: 0xE6 / 255)
+        case .anthropic: Color(red: 0xC2 / 255, green: 0xA1 / 255, blue: 0x82 / 255)
+        case .krea: Color(red: 0xE2 / 255, green: 0x6D / 255, blue: 0x9F / 255)
         case .venice: Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
         }
     }
@@ -100,7 +102,7 @@ struct PopoverView: View {
     private var cards: some View {
         VStack(spacing: 8) {
             ForEach(visibleSources, id: \.self) { source in
-                ProviderBlock(model: model, source: source)
+                ProviderBlock(model: model, source: source, openSettings: showSettings)
             }
             if visibleSources.isEmpty {
                 VStack(spacing: 10) {
@@ -201,7 +203,9 @@ struct WindowFit: NSViewRepresentable {
 struct ProviderBlock: View {
     let model: AppModel
     let source: SourceID
+    let openSettings: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
 
     private static let fallbackPlan: [Provider: String] = [.gemini: "Antigravity", .opencode: "Go"]
 
@@ -230,13 +234,19 @@ struct ProviderBlock: View {
             if let reading = state.lastGood {
                 VStack(spacing: 2) {
                     ForEach(Array(reading.windows.enumerated()), id: \.offset) { _, window in
-                        WindowRow(window: window, now: model.now, stale: stale)
+                        WindowRow(window: window, now: model.now, stale: stale, amount: reading.planUnits.map { "\(TextStyle.units($0)) units" })
                     }
                     if let balance = reading.balance {
-                        ValueRow(label: "USD", caption: "Balance", value: TextStyle.money(balance.usd))
+                        ValueRow(label: "USD", caption: balance.asOf.map { TextStyle.estimate($0, now: model.now) } ?? "Balance",
+                                 value: TextStyle.money(balance.usd))
                         if balance.diem > 0 {
                             ValueRow(label: "DIEM", caption: "Daily allowance", value: TextStyle.diem(balance.diem))
                         }
+                    }
+                    if let extra = reading.extraUnits {
+                        ValueRow(label: "Extra", caption: "On top of the plan", value: TextStyle.units(extra))
+                    } else if reading.planUnits == nil, let units = reading.units {
+                        ValueRow(label: "Units", caption: "Compute units", value: TextStyle.units(units))
                     }
                 }
                 .opacity(stale ? 0.92 : 1)
@@ -273,13 +283,42 @@ struct ProviderBlock: View {
         let message = error.message(for: provider)
         let hint = error.retryHint(next: state.nextAttempt, now: model.now)
         let checking = model.store.refreshing.contains(source)
-        Text(hint != nil && checking ? "Retrying…" : (hint ?? message))
-            .font(.system(size: 11))
-            .foregroundStyle(error.pausesProvider ? Palette.error(scheme) : Palette.secondary(scheme))
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, state.lastGood == nil ? 0 : 6)
-            .help(message)
+        HStack(spacing: 8) {
+            Text(hint != nil && checking ? "Retrying…" : (hint ?? message))
+                .font(.system(size: 11))
+                .foregroundStyle(error.pausesProvider ? Palette.error(scheme) : Palette.secondary(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(message)
+            if error == .noOrganization {
+                action("Console", label: "Check organization settings in Claude Console") { openURL(AnthropicProvider.organizationPage) }
+            } else if Self.fixedInSettings(error, provider) {
+                action("Open", label: "Open Settings", perform: openSettings)
+            }
+        }
+        .padding(.top, state.lastGood == nil ? 0 : 6)
+    }
+
+    /// Errors whose message sends the owner to Settings.
+    private static func fixedInSettings(_ error: FetchError, _ provider: Provider) -> Bool {
+        switch error {
+        case .notConfigured, .accountMissing, .guardTripped: true
+        case .signedOut: provider == .krea || provider == .anthropic
+        case .notInstalled: provider == .anthropic
+        default: false
+        }
+    }
+
+    private func action(_ title: String, label: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.text(scheme))
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .background(Capsule().fill(Palette.neutralFill(scheme)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
     }
 }
 
@@ -348,6 +387,8 @@ struct WindowRow: View {
     let window: WaneCore.Window
     let now: Date
     let stale: Bool
+    /// Stands in the reset column when the source has an amount but no reset time (Krea).
+    var amount: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -362,12 +403,13 @@ struct WindowRow: View {
                 .font(.system(size: 11.5)).foregroundStyle(Palette.secondary(scheme))
                 .frame(width: RowGrid.label, alignment: .leading)
             bar
-            Text(TextStyle().resetTime(at: window.resetsAt, now: now, duration: window.duration) ?? "—")
+            Text(TextStyle().resetTime(at: window.resetsAt, now: now, duration: window.duration,
+                                       dayOnly: window.dayOnly == true) ?? amount ?? "—")
                 .font(.system(size: 11)).monospacedDigit()
                 .foregroundStyle(contrast == .increased ? Palette.text(scheme) : Palette.secondary(scheme))
                 .lineLimit(1)
                 .frame(width: RowGrid.reset, alignment: .trailing)
-                .help(TextStyle().resetsAt(window.resetsAt, now: now) ?? "Reset time unknown")
+                .help(TextStyle().resetsAt(window.resetsAt, now: now, dayOnly: window.dayOnly == true) ?? "Reset time unknown")
             percent
         }
         .frame(height: RowGrid.height)
@@ -377,8 +419,8 @@ struct WindowRow: View {
     }
 
     private var accessibleValue: String {
-        let reset = TextStyle().resetsAt(window.resetsAt, now: now) ?? "Reset time unknown"
-        return [TextStyle.percent(window.remaining) + " remaining", reset, TextStyle.tooltip(pace)]
+        let reset = TextStyle().resetsAt(window.resetsAt, now: now, dayOnly: window.dayOnly == true) ?? "Reset time unknown"
+        return [TextStyle.percent(window.remaining) + " remaining", amount, reset, TextStyle.tooltip(pace)]
             .compactMap { $0 }.joined(separator: ". ")
     }
 
@@ -427,7 +469,7 @@ struct WindowRow: View {
     }
 }
 
-/// A money row (Venice): no bar, since a balance has no maximum.
+/// An amount without a bar: money or compute units, as quiet as a healthy percentage.
 struct ValueRow: View {
     let label: String
     let caption: String
@@ -438,11 +480,12 @@ struct ValueRow: View {
         HStack(spacing: RowGrid.gap) {
             Text(label).font(.system(size: 11.5)).foregroundStyle(Palette.secondary(scheme))
                 .frame(width: RowGrid.label, alignment: .leading)
-            Text(caption).font(.system(size: 10.5)).foregroundStyle(Palette.secondary(scheme))
+            Text(caption).font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondary(scheme))
             Spacer(minLength: 0)
-            Text(value).font(.system(size: 13, weight: .semibold)).monospacedDigit().lineLimit(1)
-                .foregroundStyle(Palette.text(scheme))
+            Text(value).font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1)
+                .foregroundStyle(Palette.quietValue(scheme))
         }
         .frame(height: RowGrid.height)
+        .accessibilityElement(children: .combine)
     }
 }

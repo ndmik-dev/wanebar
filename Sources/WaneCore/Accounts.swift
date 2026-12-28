@@ -28,6 +28,8 @@ public struct SourceID: Hashable, Sendable, Codable, CodingKeyRepresentable, Cus
     public static let codex = SourceID(.codex)
     public static let gemini = SourceID(.gemini)
     public static let opencode = SourceID(.opencode)
+    public static let anthropic = SourceID(.anthropic)
+    public static let krea = SourceID(.krea)
     public static let venice = SourceID(.venice)
 
     public init(from decoder: Decoder) throws {
@@ -97,7 +99,7 @@ public struct Accounts: Codable, Sendable, Equatable {
     }
 
     /// Providers whose CLI documents a per-login home, in display order. The Antigravity CLI keeps
-    /// one login in the OS keyring and Venice has no CLI, so neither takes extra accounts.
+    /// one login in the OS keyring, and the opt-in providers have one login each.
     public static let extraProviders: [Provider] = [.claude, .codex, .opencode]
 
     public static func supportsExtra(_ provider: Provider) -> Bool { extraProviders.contains(provider) }
@@ -108,7 +110,7 @@ public struct Accounts: Codable, Sendable, Equatable {
         case .claude: "CLAUDE_CONFIG_DIR"
         case .codex: "CODEX_HOME"
         case .opencode: "XDG_DATA_HOME"
-        case .gemini, .venice: nil
+        case .gemini, .anthropic, .krea, .venice: nil
         }
     }
 
@@ -118,7 +120,7 @@ public struct Accounts: Codable, Sendable, Equatable {
         case .claude: userHome.appendingPathComponent(".claude")
         case .codex: userHome.appendingPathComponent(".codex")
         case .opencode: userHome.appendingPathComponent(".local/share")
-        case .gemini, .venice: nil
+        case .gemini, .anthropic, .krea, .venice: nil
         }
     }
 

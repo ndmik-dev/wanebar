@@ -311,6 +311,15 @@ public final class ChildProcess: @unchecked Sendable {
         return true
     }
 
+    /// The child sees the end of its input.
+    func closeInput() {
+        let fd = lock.withLock { () -> Int32 in
+            defer { stdinFD = -1 }
+            return stdinFD
+        }
+        if fd >= 0 { close(fd) }
+    }
+
     // MARK: Exit
 
     public struct Collected: Sendable {

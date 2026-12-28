@@ -73,7 +73,7 @@ private func makeFolders(_ names: [String], in home: URL) throws {
         expected.extra = [Account(id: "3fa9c2d1", provider: .codex, label: "Personal", home: "~/.codex-personal")]
         let accounts = Accounts.load(from: url, userHome: home)
         #expect(accounts == expected)
-        #expect(accounts.sources == [.claude, .codex, SourceID(.codex, account: "3fa9c2d1"), .gemini, .opencode, .venice])
+        #expect(accounts.sources == [.claude, .codex, SourceID(.codex, account: "3fa9c2d1"), .gemini, .opencode, .anthropic, .krea, .venice])
         #expect(accounts.name(.claude) == "Claude")
     }
 
@@ -103,7 +103,7 @@ private func makeFolders(_ names: [String], in home: URL) throws {
         #expect(throws: Accounts.AddError.notAFolder) {
             try accounts.add(.claude, home: home.appendingPathComponent("missing"), userHome: home)
         }
-        for provider in [Provider.gemini, .venice] {
+        for provider in [Provider.gemini, .anthropic, .krea, .venice] {
             #expect(throws: Accounts.AddError.unsupportedProvider) {
                 try accounts.add(provider, home: home.appendingPathComponent(".claude-third"), userHome: home)
             }
@@ -118,12 +118,12 @@ private func makeFolders(_ names: [String], in home: URL) throws {
             Account(id: claudeID, provider: .claude, label: "Personal", home: "~/.claude-side"),
         ]
         let codexSide = SourceID(.codex, account: "3fa9c2d1")
-        #expect(accounts.sources == [.claude, claudeSide, .codex, codexSide, .gemini, .opencode, .venice])
+        #expect(accounts.sources == [.claude, claudeSide, .codex, codexSide, .gemini, .opencode, .anthropic, .krea, .venice])
         #expect(accounts.name(claudeSide) == "Claude Personal")
         #expect(accounts.name(.claude) == "Claude")
         accounts.defaultLabels[.claude] = "Work"
         #expect(accounts.name(.claude) == "Claude Work")
-        #expect(accounts.providers().map(\.source) == [.claude, claudeSide, .codex, codexSide, .gemini, .opencode, .venice])
+        #expect(accounts.providers().map(\.source) == [.claude, claudeSide, .codex, codexSide, .gemini, .opencode, .anthropic, .krea, .venice])
         #expect(SourceID(rawValue: "claude:\(claudeID)") == claudeSide)
         // Same label on another provider is fine; within Claude it is taken.
         let taken = accounts.rename(.claude, to: "personal")
@@ -361,7 +361,7 @@ private func makeOpenCodeRoot(_ relative: String, in home: URL) throws {
         #expect(accounts.extra.map(\.id) == [openCodeID])
         #expect(accounts.sources.filter { $0.provider == .opencode } == [.opencode, openCodeSide])
         #expect(accounts.name(openCodeSide) == "OpenCode Side")
-        #expect(accounts.providers().map(\.source).suffix(3) == [.opencode, openCodeSide, .venice])
+        #expect(accounts.providers().map(\.source).suffix(5) == [.opencode, openCodeSide, .anthropic, .krea, .venice])
     }
 }
 

@@ -148,6 +148,6 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
     }
 
     private static func crossingBody(_ window: Window, now: Date, style: TextStyle) -> String {
-        (style.resets(at: window.resetsAt, now: now) ?? "Reset time unknown") + "."
+        style.subline(window, now: now) + "."
     }
 }

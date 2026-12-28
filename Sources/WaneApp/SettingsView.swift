@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var removing: Account?
     @State private var draft = ""
     @State private var labelError: String?
+    @State private var settingCredit = false
 
     var body: some View {
         ScrollView {
@@ -75,7 +76,7 @@ struct SettingsView: View {
             .padding(20)
         }
         .frame(width: 440)
-        .frame(minHeight: 360, idealHeight: 565, maxHeight: 760)
+        .frame(minHeight: 360, idealHeight: 640, maxHeight: 760)
         .disabled(model.needsOnboarding)
         .onAppear { model.refreshLaunchAtLogin() }
         .overlay {
@@ -93,6 +94,7 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $adding) { AddAccountView(model: model) }
+        .sheet(isPresented: $settingCredit) { CreditView(model: model) }
         .alert("Stop tracking this account?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), presenting: removing) { account in
@@ -127,11 +129,16 @@ struct SettingsView: View {
                     }
                 }
                 if enabled, let error = state?.error {
-                    Text(error.message(for: source.provider)).font(.callout).foregroundStyle(.secondary)
+                    Text(message(error, source.provider)).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if source == .krea, let note = model.connectingKrea ? "Finish signing in in your browser." : model.kreaError {
+                    Text(note).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
+            signIn(source, connected: enabled && (state?.lastGood != nil || state?.error != nil) && state?.error != .signedOut)
             if model.accounts.sources(of: source.provider).count > 1 {
                 Button {
                     draft = model.accounts.label(source) ?? ""
@@ -153,6 +160,32 @@ struct SettingsView: View {
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
         .padding(.horizontal, 14).padding(.vertical, 9).frame(minHeight: 42)
+    }
+
+    /// The popover's messages send the owner here; here they name what is missing instead.
+    private func message(_ error: FetchError, _ provider: Provider) -> String {
+        switch (provider, error) {
+        case (.krea, .signedOut): "Not connected."
+        case (.anthropic, .signedOut): "Signed out. Edit has the command."
+        case (.anthropic, .notConfigured): "Monthly credit not set."
+        default: error.message(for: provider)
+        }
+    }
+
+    /// The opt-in providers that need more than a switch: Krea's browser sign-in and the API credit.
+    @ViewBuilder private func signIn(_ source: SourceID, connected: Bool) -> some View {
+        switch source {
+        case .krea where model.connectingKrea:
+            Button("Cancel") { model.cancelKrea() }.controlSize(.small)
+        case .krea where connected:
+            Button("Disconnect") { model.disconnectKrea() }.controlSize(.small)
+        case .krea:
+            Button("Connect…") { model.connectKrea() }.controlSize(.small)
+        case .anthropic:
+            Button(model.credit == nil ? "Set up…" : "Edit…") { settingCredit = true }.controlSize(.small)
+        default:
+            EmptyView()
+        }
     }
 
     private func editor(_ source: SourceID, account: Account?) -> some View {

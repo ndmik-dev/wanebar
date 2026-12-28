@@ -47,6 +47,8 @@ public final class UsageStore {
     @ObservationIgnored private var undelivered: [String: (previous: Reading, expires: Date)] = [:]
     /// Sources just turned on: their next reading is a silent baseline.
     @ObservationIgnored private var silent: Set<SourceID> = []
+    /// Sources set up anew while they were being asked: that answer is dropped and they are asked again.
+    @ObservationIgnored private var outdated: Set<SourceID> = []
     /// Pauses this process could not write to the file; they hold here and are written again on each refresh.
     @ObservationIgnored private var unsaved: Set<Provider> = []
 
@@ -79,6 +81,13 @@ public final class UsageStore {
         if enabled.insert(source).inserted { silent.insert(source) }
     }
 
+    /// The owner changed what a source is asked with (a sign-in, the credit). Its next answer is a
+    /// silent baseline: compared with one from the old settings it could announce a false reset.
+    public func settingsChanged(_ source: SourceID) async {
+        silent.insert(source)
+        if refreshing.contains(source) { outdated.insert(source) } else { await refresh(.manual, only: [source]) }
+    }
+
     /// Asks the providers this reason calls for, or only `sources` of them, concurrently; returns
     /// when they have answered.
     public func refresh(_ reason: Reason, only sources: Set<SourceID>? = nil) async {
@@ -102,16 +111,19 @@ public final class UsageStore {
         }
         guard !due.isEmpty else { return }
         refreshing.formUnion(due)
+        var again: Set<SourceID> = []
         for source in due { states[source, default: ProviderState()].lastAttempt = time }
 
         await due.compactMap { providers[$0] }.fetchAll(
             stillWanted: { [self] in providers[$0] != nil && enabled.contains($0) && !paused.contains($0.provider) },
             skipped: { [self] in refreshing.remove($0) }
         ) { source, result in
-            apply(result, to: source)
+            if outdated.contains(source) { again.insert(source) } else { apply(result, to: source) }
             refreshing.remove(source)
+            outdated.remove(source)
         }
         save()
+        if !again.isEmpty { await refresh(.manual, only: again) }
     }
 
     private func apply(_ result: Result<Reading, FetchError>, to source: SourceID) {

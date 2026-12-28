@@ -56,7 +56,7 @@ func mentionsAuth(_ text: String) -> Bool {
 
 /// A plan name is a short word ("max", "team"); anything else (an email, an id, a slug with
 /// `_` or `-`) is not shown or stored.
-private func capitalised(_ plan: String?) -> String? {
+func capitalised(_ plan: String?) -> String? {
     guard let plan, plan.range(of: #"^[A-Za-z][A-Za-z0-9 ]{0,23}$"#, options: .regularExpression) != nil,
           plan.filter(\.isNumber).count <= 2 else { return nil }
     return plan.prefix(1).uppercased() + plan.dropFirst()

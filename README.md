@@ -70,6 +70,16 @@ Use **Settings → Add account…** to track a second login. Choose its signed-i
 
 Each login gets a card and its own alerts. The menu bar shows the lowest remaining limit per provider. WaneBar leaves your active login alone.
 
+### Anthropic API credit
+
+See what is left of the monthly API credit that comes with your Claude plan. Install the [Anthropic CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) (`ant`), then choose **Settings → Anthropic API → Set up…** to enter the credit and its renewal day and copy the sign-in command.
+
+Anthropic reports your API cost, not the balance, so WaneBar shows an estimate and the age of its data, usually up to 4 hours. Cost that the credit doesn’t cover also counts. The sign-in stays separate from Claude Code and needs an organization admin. Individual accounts have no cost reports. Check that the [Console organization](https://platform.claude.com/settings/organization) you sign in to holds the credit.
+
+### Krea compute units
+
+Choose **Settings → Krea → Connect…** and sign in with your browser. WaneBar keeps this login in your Keychain and only reads the balance. Krea doesn’t report when units renew, so there is no reset date or low alert.
+
 ### Venice balance
 
 Save your API key in Keychain, then turn on Venice in Settings.
@@ -95,6 +105,6 @@ The CLI checks all configured sources, even those switched off in the app. Pause
 WaneBar asks the official CLIs for limits without sending prompts or reading OAuth tokens.
 If Claude or Antigravity reports model usage during a check, WaneBar pauses that provider.
 
-Only the optional Venice balance uses a direct API request. No telemetry or update checks.
+Only the optional Krea and Venice balances use direct API requests. No telemetry or update checks.
 
 [How checks work](docs/SPEC.md#3-sources) · [Development](docs/setup.md#development) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/ndmik-dev/wanebar/issues/new?template=bug.yml) · [MIT](LICENSE)

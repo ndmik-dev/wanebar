@@ -42,6 +42,10 @@ enum SampleData {
             states[.codex]?.nextAttempt = now.addingTimeInterval(4 * 60)
             states[.gemini] = ProviderState()
             states[.gemini]?.error = .signedOut
+            states[.anthropic] = ProviderState()
+            states[.anthropic]?.error = .noOrganization
+            states[.krea] = ProviderState()
+            states[.krea]?.error = .signedOut
             store.loadSample(states, paused: [])
         case .empty: store.loadSample([:], paused: [])
         case .accounts:
@@ -77,6 +81,13 @@ enum SampleData {
                 window(.session, 0.81, elapsed: 1 - 250.0 / 300), window(.weekly, 0.79, elapsed: 0.86),
                 window(.monthly, 0.90, elapsed: 0.1),
             ], fetchedAt: now.addingTimeInterval(-120))),
+            .anthropic: ProviderState(lastGood: Reading(provider: .anthropic, plan: nil, windows: [
+                WaneCore.Window(kind: .monthly, remaining: 0.72, resetsAt: now.addingTimeInterval(18 * 86400),
+                                duration: 31 * 86400, dayOnly: true),
+            ], balance: Balance(usd: 72.40, diem: 0, asOf: now.addingTimeInterval(-3 * 3600)), fetchedAt: now.addingTimeInterval(-120))),
+            .krea: ProviderState(lastGood: Reading(provider: .krea, plan: "Individual Pro", windows: [
+                WaneCore.Window(kind: .monthly, remaining: 0.27, resetsAt: nil, duration: nil),
+            ], units: 5_520, planUnits: 5_420, fetchedAt: now.addingTimeInterval(-120))),
             .venice: ProviderState(lastGood: Reading(provider: .venice, plan: nil, windows: [],
                                                      balance: Balance(usd: 25, diem: 0), fetchedAt: now.addingTimeInterval(-120))),
         ]

@@ -13,10 +13,11 @@ spec wins.
    requests they use for their own `/usage` screens. It never reads OAuth
    tokens or credential files, never calls a provider endpoint itself and
    never starts a model turn: no prompt is ever sent to any CLI.
-   The one exception is Venice (§3.6), which has no CLI: owner's decision
-   of 2026-12-06.
-2. WaneBar makes no network requests of its own, except the single Venice
-   balance request of §3.6. No telemetry, no update check.
+   Two exceptions, neither of which has a CLI for it: Venice (§3.6, owner's
+   decision of 2026-12-06) and Krea (§3.8, owner's decision of 2026-12-28),
+   where WaneBar holds an OAuth login of its own and never another tool's.
+2. WaneBar makes no network requests of its own, except the Venice balance
+   request of §3.6 and the Krea requests of §3.8. No telemetry, no update check.
 3. Every subprocess runs in its own process group with a timeout, a minimal
    environment (§3.1) and an empty working directory: a temporary one per
    call, except OpenCode's, which is one persistent folder (§3.1). Its stdin is
@@ -33,13 +34,15 @@ spec wins.
    CLI is new enough to have it; a post-check pauses Gemini if the answer
    ever reports a turn or tokens (§3.4).
 4. WaneBar writes only inside `~/Library/Application Support/WaneBar/` (`state.json`,
-   `state.json.pauses`, `accounts.json`, locks, the empty `opencode-cwd/`), its own
-   `UserDefaults`, and the empty per-call working directories of §3.1 under
+   `state.json.pauses`, `accounts.json`, `credit.json`, locks, the empty
+   `opencode-cwd/`, and `ant/`, which only the Anthropic CLI writes), its own
+   `UserDefaults`, its Krea login in the Keychain (§3.8), and the empty per-call working directories of §3.1 under
    `$TMPDIR`, each removed when its call ends or fails to start. (The debug render of
    `WANE_SAMPLE=1 WANE_RENDER=<dir>` writes only under `/tmp` or `$TMPDIR`
    and never touches preferences.) Outside the CLIs themselves it reads only
-   the Venice API key from the Keychain through `/usr/bin/security` (§3.6),
-   which is held in memory for the one request and never stored or logged.
+   the Venice API key and its own Krea login from the Keychain through
+   `/usr/bin/security`, held in memory for the requests of one check, never
+   logged and never on a command line.
 5. Account identifiers (email, organisation, account id, user id) are never
    stored, logged or shown. Parsers decode only the fields in §3. Raw CLI
    output never reaches the UI, `state.json` or `wane --json`: errors are
@@ -52,14 +55,17 @@ spec wins.
 ## 2. Model
 
 ```
-Provider      = claude | codex | gemini | opencode | venice   (fixed display order)
+Provider      = claude | codex | gemini | opencode | anthropic | krea | venice   (fixed display order)
 WindowKind    = session (5 h) | weekly | monthly | other
-Window        { kind, remaining: 0…1, resetsAt: Date?, duration: TimeInterval? }
-Balance       { usd: Double, diem: Double }      (Venice only; no maximum, never a bar)
-Reading       { provider, account: String?, plan: String?, windows: [Window], balance: Balance?, fetchedAt: Date }
+Window        { kind, remaining: 0…1, resetsAt: Date?, duration: TimeInterval?, dayOnly: Bool? }
+Balance       { usd: Double, diem: Double, asOf: Date? }   (Venice; with `asOf`, the Anthropic estimate)
+Reading       { provider, account: String?, plan: String?, windows: [Window], balance: Balance?,
+                units: Double?, planUnits: Double?,
+                fetchedAt: Date }                          (`units`, `planUnits`: Krea)
 SourceID      { provider, account: String? }   raw "codex", or "codex:<id>" for an extra account
 FetchError    = notInstalled | signedOut | timedOut | exited | malformed
-              | noWindows | outdated | guardTripped | accountMissing
+              | noWindows | outdated | guardTripped | accountMissing | notConfigured
+              | noOrganization
 ProviderState { lastGood: Reading?, error: FetchError?, lastAttempt: Date?, nextAttempt: Date, failures: Int }
 ```
 
@@ -130,7 +136,7 @@ Claude Code 2.1.332, Codex CLI 0.172.0, Antigravity CLI 1.5.17 (re-checked
 ### 3.1 Binary lookup
 
 A GUI app does not get the shell's `PATH`, and WaneBar does not start a login
-shell to find one. For `claude`, `codex`, `agy` (Antigravity) and `opencode`,
+shell to find one. For `claude`, `codex`, `agy` (Antigravity), `opencode` and `ant`,
 the first executable file of: `~/.local/bin/<name>`,
 `/opt/homebrew/bin/<name>`, `/usr/local/bin/<name>`, then where common
 installers put one: `~/.opencode/bin` (OpenCode's script), `~/.bun/bin`,
@@ -337,6 +343,85 @@ From `data.balances`: `USD` (required, ≥ 0) and `DIEM` (0 when missing).
 non-200 → `exited`; no answer → `timedOut`; no valid `USD` → `malformed`.
 Everything else in the answer (rate limits, tier, epoch) is ignored.
 
+### 3.7 Anthropic API — what is left of the plan's monthly credit
+
+Claude plans can come with a monthly API credit ($100 on Max). No endpoint
+for its balance was found (2026-12-28), so WaneBar works it out: the credit
+minus the organization's API cost since the cycle began.
+
+```
+ANTHROPIC_CONFIG_DIR=~/Library/Application Support/WaneBar/ant \
+  ant beta:organization:analytics:cost list --starting-at <cycle start> --format raw
+```
+
+- The official Anthropic CLI, stdin `/dev/null`, timeout 20 s. It reads a
+  report and calls no model.
+- Sign-in: the owner runs `ant auth login --scope org:admin` once with the same
+  `ANTHROPIC_CONFIG_DIR` (Settings shows the command), so Claude Code and the
+  SDKs never pick this sign-in up. WaneBar never opens the folder. The sign-in
+  expires and is then repeated.
+- The credit in US dollars and its renewal day (1–31) are the owner's input, in
+  `credit.json`: `{"usd":100,"day":15}`. Missing or invalid → `notConfigured`,
+  the CLI is not started. A cycle runs from midnight UTC of one renewal day to
+  the next; a shorter month renews on its last day.
+
+| Field | Use |
+|---|---|
+| `data[].cost.{currency, amount}` | sum of `amount`, a decimal string in **cents**; a currency other than USD, a missing or negative amount → `malformed` |
+| `data_refreshed_at` | `balance.asOf`; missing, or not after the cycle start → `noWindows`: an empty answer alone does not prove that nothing was spent |
+| `has_more == true` | `malformed`: a part of the cost is not the cost |
+
+One monthly window: `remaining = max(0, credit − cost) / credit`, reset at the
+end of the cycle with `dayOnly`, since the hour is unknown. Everything else
+is ignored. Non-zero exit → `signedOut` when stderr mentions login,
+authentication or a missing permission, otherwise `exited`.
+
+An individual Console account has no cost reports: with a valid `org:admin`
+sign-in the CLI answers `404 Not Found` (`not_found_error`; seen live
+2026-12-28, `ant` 2.24.0) → `noOrganization`. The owner checks organization settings
+at `https://platform.claude.com/settings/organization`.
+
+It is an estimate and is labelled so, with the age of the data: Anthropic
+updates the cost usually within 4 hours, sometimes 24. Cost that the credit
+does not cover is subtracted too. Checked with `ant` 2.24.0 against a local
+server with the documented answers.
+
+### 3.8 Krea — compute units over MCP
+
+Krea has no CLI, and its API key reports only a separate dollar balance. With
+the owner's approval (2026-12-28) WaneBar signs in by itself:
+
+1. Connect, in Settings: register a public client (`…/oauth/clients/register`),
+   listen on `127.0.0.1` at a free port, open the browser at Krea's sign-in
+   (authorization code, PKCE S256, random `state`), exchange the code. A
+   request with another path or `state` gets a 404 and changes nothing. No
+   answer in 5 minutes ends it.
+2. The login (client id, tokens, expiry) is one Keychain item, service `wane`,
+   account `krea`, written through the stdin of `/usr/bin/security -i` and
+   read back. Like the Venice key it can be read by any program of this user.
+   If it exceeds the 4 KB line of `security -i`, it is kept without the access
+   token. Disconnect deletes it.
+3. A check, 25 s in all (plus up to 6 s to save a renewed login, tried twice,
+   since Krea may accept a refresh token only once): renew the access token if it expires within a minute or
+   was refused (once), then `POST https://api.krea.ai/mcp`: `initialize`,
+   `notifications/initialized`, `tools/call` of `get_balance`. JSON and
+   event-stream answers are both read, a stream only up to the reply. No other tool is ever called, although
+   Krea's login has no narrower scope.
+
+From the tool's `structuredContent`, or its first text as JSON:
+
+| Field | Use |
+|---|---|
+| `plan.name` | plan; same filter as Claude's plan |
+| `plan.monthly_compute_units`, `compute_units.plan` | monthly window, `remaining = plan / monthly`; no monthly amount or plan units above total → show only the total |
+| `compute_units.total` | `units`, purchased ones included; missing or negative → `malformed` |
+| `compute_units.plan` | also `planUnits`, when there is a monthly window |
+| `balance_visible == false` | `noWindows` |
+
+Krea does not report when the units renew, so the window has no reset, no pace
+tick and no alerts (§7). No login, or a refused one → `signedOut`; no answer →
+`timedOut`; another HTTP status or a tool error → `exited`.
+
 ## 4. Refresh
 
 - One refresh asks the enabled providers concurrently, and the sources of
@@ -394,6 +479,8 @@ ending left of the tick says it, and the fill colour still means only the
   week's Sunday the date: "Jan 3 12:00 am". Past → "Resetting…". The CLI and notifications
   prefix it: "Resets in 1h 48m", "Resets today 6:29 am". The row tooltip
   always gives the clock time.
+- A `dayOnly` reset is always the date alone, "Jan 22": no hour, no countdown.
+- Compute units: "9,100", whole units rounded down.
 - Money: "$12.34", whole cents rounded down, so a balance never shows
   more than it is.
 - Window labels: session "5h", weekly "Week", monthly "Month", other by
@@ -415,8 +502,8 @@ amber for low, red for critical, on the fill and the value.
 
 - A template `NSImage`, 18 × 16 pt, four 3 pt vertical bars at x = 0, 5,
   10, 15 (radius 1.25, track 24% alpha, fill clipped to the track), in fixed
-  order Claude · Codex · Gemini · OpenCode. Venice has no
-  fraction and no bar. Each bar: a track at 24% alpha and a fill at full
+  order Claude · Codex · Gemini · OpenCode. Anthropic API, Krea
+  and Venice have no bar. Each bar: a track at 24% alpha and a fill at full
   alpha whose height is `tightest(reading).remaining` of that provider.
   Minimum visible fill 1.5 pt when remaining > 0.
 - A provider with several enabled sources (§2.1) still has one bar: the
@@ -430,6 +517,7 @@ amber for low, red for critical, on the fill and the value.
   and the bars already show which provider is low. Exact values are in the
   popover; the accessibility label speaks them.
 - No colour, ever.
+- The opt-in providers are spoken only once they have a reading.
 - Accessibility label: "WaneBar: Claude 94%, Codex 58%, Gemini 18%, OpenCode
   82% left, Venice $25.00". With several sources each is named: "Codex Work
   4%, Codex Personal 99%".
@@ -447,7 +535,8 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
 - One card per enabled source, titled with its name (§2.1) (radius 9 continuous, fill primary at 5%
   dark / 3.5% light, 0.5 pt border at 9% / 6%, 11 × 8 pt padding, 8 pt
   apart, 10 pt from the popover edge; no dividers): colour dot (7 pt,
-  centred; OpenCode #32ADE6, Venice neutral #8E8E93), name, plan, and a
+  centred; OpenCode #32ADE6, Anthropic API #C2A182, Krea #E26D9F, Venice
+  neutral #8E8E93), name, plan, and a
   "Low" pill when its tightest window is low. Header 18 pt, rows 21 pt high,
   2 pt apart.
 - A window row is one line on a 286 pt grid: label (38) · bar (flexible)
@@ -457,9 +546,13 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   #A85B00 in light mode for contrast). The pace tick (§5.1) is a 1.5 × 9 pt
   capsule at 85% primary in a 3.5 pt gap cut through track and fill.
   No sub-line and no compact mode.
-- Venice: a value row, "USD · Balance · $25.00" (amount 13 pt semibold,
-  right-aligned), no track; a second "DIEM · Daily allowance" row only when
+- Venice: a value row, "USD · Balance · $25.00" (caption 11 pt, amount 12 pt
+  medium like a healthy percent, right-aligned), no track; a second "DIEM · Daily allowance" row only when
   DIEM is not 0.
+- Anthropic API: the month row, then "USD · Estimate · 3h old · $72.40".
+  Krea: the month row with the plan's units in the reset column ("5,420 units"),
+  since there is no reset to show; "Extra · On top of the plan · 100" only when
+  other units are left. Without a monthly amount: "Units · Compute units · 9,100".
 - Motion: bars and numbers ease to new values (snappy 0.3 s, numeric text
   transition); the refresh icon spins while a refresh runs. With Reduce
   Motion none of it moves and the icon dims instead.
@@ -472,11 +565,22 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   - `exited` / `malformed`: "<CLI> returned an error." / "<CLI> returned
     something WaneBar cannot read."
   - `noWindows`: "<CLI> reported no limits."
+  - `notConfigured`: "Set the monthly credit in Settings."
+  - `noOrganization`: "Check access to cost reports."
+  - Anthropic API: `notInstalled` "The Anthropic CLI (ant) not found.",
+    `signedOut` "Sign in to the Anthropic CLI. Settings has the command.",
+    `noWindows` "No cost data for this cycle yet."
+  - Krea: `signedOut` "Connect Krea in Settings.", `noWindows` "This Krea
+    workspace hides its balance."
   - `accountMissing`: "Account folder not found. Check it in Settings."
   - `outdated`: "<CLI> is too old to report quota. Update it to 1.5.22 or
     later."
   - `guardTripped`: "Paused: <CLI> may have used the model for a quota
     check. Choose Resume in Settings."
+- An error the owner can fix from here has one grey button at the right of its
+  message: "Console" opens the Console page for `noOrganization`, "Open" opens
+  Settings when the message points there. In Settings the same errors say what
+  is missing ("Not connected.").
 - Selecting Settings activates the app so the window opens in front.
 - Footer: refresh button (spins while a refresh runs) and a gear menu:
   Launch at login ✓, Settings… (⌘,), Quit WaneBar (⌘Q).
@@ -487,7 +591,9 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
 
 On first launch, preselect installed CLIs without running them. The user
 can change the selection, rescan and enable alerts or launch at login before
-starting checks. Venice is opt-in.
+starting checks. Anthropic API, Krea and Venice are opt-in. On an existing
+installation an opt-in provider that arrives with an update starts switched
+off (`introducedProviders` in `UserDefaults` lists the ones it has met).
 Finishing setup writes the marker `onboardingCompleted` to `UserDefaults`; with
 it, setup is not shown again. An installation without the marker counts as
 existing, keeps its configuration and gets the marker on launch if it has
@@ -500,7 +606,10 @@ Providers shows a switch per source, the available plan and any error.
 Paused providers have a Resume button. “Add account…” asks for a provider,
 profile folder (hidden folders visible) and label. With multiple accounts, the pencil opens
 the label and home folder for each login. Removing an extra account requires
-confirmation. General controls the refresh interval, low limit alerts (20%
+confirmation. Krea has Connect…, Cancel while the browser is open, and
+Disconnect. Anthropic API has Set up…: the credit and its renewal day, then three
+steps: the Console organization, the `ant` CLI, the sign-in command. Saving or connecting turns the provider on and asks it again; an
+answer already under way is dropped, and the new one is a baseline (§7). General controls the refresh interval, low limit alerts (20%
 and 5% / 5% only / Off) and launch at login (`SMAppService.mainApp`).
 When alerts are enabled but macOS denies permission, show a link to System
 Settings below the picker. Recheck on opening Settings and returning to the app.
@@ -560,7 +669,8 @@ time either the app or the CLI opens the state, unless `WaneBar/` exists.
 `--install` stages and verifies the new bundle before stopping WaneBar. A rejected launch restores the previous copy. Legacy `Wane.app` is left untouched.
 
 The `wane` CLI: `wane` prints one line per window
-(`Codex  Week  58%  resets Fri 10:20 pm`; Venice: `Venice  USD  $25.00  balance`);
+(`Codex  Week  58%  resets Fri 10:20 pm`; Venice: `Venice  USD  $25.00  balance`; Anthropic API:
+`Anthropic API  USD  $72.39  estimate · 4h old`; Krea: `Krea  Units  9,100  compute units`);
 `wane --json` prints the readings and error codes as JSON (errors keyed by
 raw `SourceID`; an extra account's reading has `account`, and a `labels`
 map from raw `SourceID` to name appears only when extra accounts exist).

@@ -4,6 +4,8 @@ import Foundation
 public enum OnboardingKeys {
     public static let completed = "onboardingCompleted"
     public static let disabledProviders = "disabledProviders"
+    /// Providers this installation has had a chance to turn on or off.
+    public static let introducedProviders = "introducedProviders"
     public static let notifyRule = "notifyRule"
     public static let intervalMinutes = "intervalMinutes"
 }
@@ -14,6 +16,8 @@ public struct FirstLaunchSnapshot: Sendable, Equatable {
     let isExistingInstallation: Bool
     let savedDisabledProviders: [String]?
     let availableProviders: Set<Provider>
+    /// Opt-in providers that arrived with an update of an existing installation.
+    var newProviders: Set<Provider> = []
 
     public static func capture(
         defaults: UserDefaults, paths: Paths, accounts: Accounts, sample: Bool
@@ -33,7 +37,16 @@ public struct FirstLaunchSnapshot: Sendable, Equatable {
             || FileManager.default.fileExists(atPath: paths.accountsFile.path)
         return Self(isSampleMode: false, isExistingInstallation: existing,
                     savedDisabledProviders: defaults.stringArray(forKey: OnboardingKeys.disabledProviders),
-                    availableProviders: existing ? [] : paths.availableProviders)
+                    availableProviders: existing ? [] : paths.availableProviders,
+                    newProviders: existing ? newProviders(defaults) : [])
+    }
+}
+
+extension FirstLaunchSnapshot {
+    /// Builds up to 0.3.2 kept no list; Venice was the only opt-in provider they had.
+    static func newProviders(_ defaults: UserDefaults) -> Set<Provider> {
+        let introduced = defaults.stringArray(forKey: OnboardingKeys.introducedProviders) ?? [Provider.venice.rawValue]
+        return Set(Provider.optIn.filter { !introduced.contains($0.rawValue) })
     }
 }
 
@@ -46,7 +59,7 @@ public struct FirstLaunchPlan: Sendable, Equatable {
 
 /// Editable choices held in memory while first-launch setup is open.
 public struct OnboardingDraft: Sendable, Equatable {
-    /// Detected CLI providers (filesystem lookup only; Venice is always opt-in).
+    /// Detected CLI providers (filesystem lookup only; the rest is always opt-in).
     public private(set) var detectedProviders: Set<Provider>
     /// Providers the user wants enabled when finishing setup.
     public var selectedProviders: Set<Provider>
@@ -134,7 +147,7 @@ public enum OnboardingPolicy {
             }
             return FirstLaunchPlan(
                 needsOnboarding: false,
-                initialEnabledSources: enabled,
+                initialEnabledSources: enabled.filter { !snapshot.newProviders.contains($0.provider) },
                 detectedProviders: []
             )
         }
@@ -176,9 +189,21 @@ public enum OnboardingStorage {
         markCompleted(defaults: defaults)
     }
 
+    /// For every launch of an existing installation: opt-in providers that came with an update are
+    /// saved as off, so only the owner turns them on.
+    public static func adopt(defaults: UserDefaults) {
+        let new = FirstLaunchSnapshot.newProviders(defaults).map(\.rawValue).sorted()
+        if !new.isEmpty {
+            let saved = defaults.stringArray(forKey: OnboardingKeys.disabledProviders) ?? []
+            defaults.set(saved + new.filter { !saved.contains($0) }, forKey: OnboardingKeys.disabledProviders)
+        }
+        markCompleted(defaults: defaults)
+    }
+
     /// Also written for an install recognised without the marker, so later launches do not depend
     /// on `state.json` staying readable.
     public static func markCompleted(defaults: UserDefaults) {
         defaults.set(true, forKey: OnboardingKeys.completed)
+        defaults.set(Provider.allCases.map(\.rawValue), forKey: OnboardingKeys.introducedProviders)
     }
 }

@@ -42,9 +42,11 @@ public struct Snapshot: Codable, Sendable, Equatable {
                                  TextStyle.percent(window.remaining), detail.prefix(1).lowercased() + detail.dropFirst()])
                 }
                 if let balance = reading.balance {
-                    rows.append([name, "USD", TextStyle.money(balance.usd), "balance"])
+                    rows.append([name, "USD", TextStyle.money(balance.usd),
+                                 balance.asOf.map { TextStyle.estimate($0, now: now).lowercased() } ?? "balance"])
                     if balance.diem > 0 { rows.append([name, "DIEM", TextStyle.diem(balance.diem), "daily allowance"]) }
                 }
+                if let units = reading.units { rows.append([name, "Units", TextStyle.units(units), "compute units"]) }
             } else if let error = errors[source] {
                 rows.append([name, "-", "-", error.message(for: source.provider)])
             }

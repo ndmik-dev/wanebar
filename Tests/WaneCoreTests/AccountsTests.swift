@@ -90,14 +90,14 @@ private func tempFolder() throws -> URL {
 
     @Test func orderAndNames() {
         var accounts = Accounts()
-        #expect(accounts.sources == [.claude, .codex, .gemini, .opencode, .venice])
+        #expect(accounts.sources == [.claude, .codex, .gemini, .opencode, .anthropic, .krea, .venice])
         #expect(accounts.name(.codex) == "Codex")
         accounts.extra = [
             Account(id: "11111111", provider: .codex, label: "Personal", home: "~/a"),
             Account(id: "22222222", provider: .codex, label: "Side", home: "~/b"),
         ]
         let personal = SourceID(.codex, account: "11111111")
-        #expect(accounts.sources == [.claude, .codex, personal, SourceID(.codex, account: "22222222"), .gemini, .opencode, .venice])
+        #expect(accounts.sources == [.claude, .codex, personal, SourceID(.codex, account: "22222222"), .gemini, .opencode, .anthropic, .krea, .venice])
         #expect(accounts.name(.codex) == "Codex")
         #expect(accounts.name(personal) == "Codex Personal")
         accounts.defaultLabels[.codex] = "Work"

@@ -5,10 +5,10 @@ import WaneCore
 let arguments = Array(CommandLine.arguments.dropFirst())
 let usage = """
 usage: wane [--json]
-       wane --resume <claude|codex|gemini|opencode|venice>
+       wane --resume <\(Provider.allCases.map(\.rawValue).joined(separator: "|"))>
 
-Asks the Claude, Codex, Antigravity and OpenCode CLIs for their limits, and Venice for
-its balance, and prints what is left.
+Asks the Claude, Codex, Antigravity and OpenCode CLIs for their limits, the Anthropic CLI
+for the cost of your API credit, and Krea and Venice for their balances, and prints what is left.
 A provider whose CLI may have used the model for a quota check stays paused until resumed.
 Exit status 0 when at least one provider answered.
 """

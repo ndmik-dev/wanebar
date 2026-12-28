@@ -194,7 +194,7 @@ private func claudeScript(usageLine: String, initLine: String = initOK) -> Strin
     @Test func accountsMakeOneCodexProviderEach() {
         var accounts = Accounts()
         accounts.extra = [Account(id: "3fa9c2d1", provider: .codex, label: "Personal", home: "~/.codex-personal")]
-        #expect(accounts.providers().map(\.source) == [.claude, .codex, SourceID(.codex, account: "3fa9c2d1"), .gemini, .opencode, .venice])
+        #expect(accounts.providers().map(\.source) == [.claude, .codex, SourceID(.codex, account: "3fa9c2d1"), .gemini, .opencode, .anthropic, .krea, .venice])
     }
 }
 

@@ -17,14 +17,16 @@ public struct TextStyle: Sendable {
     static let countdown: TimeInterval = 6 * 3600
 
     /// "Resets in 1h 48m", "Resets today 6:29 am", "Resets Wed 2:45 am"; "Resetting…" once past.
-    public func resets(at date: Date?, now: Date) -> String? {
-        guard let time = resetTime(at: date, now: now) else { return nil }
+    public func resets(at date: Date?, now: Date, dayOnly: Bool = false) -> String? {
+        guard let time = resetTime(at: date, now: now, dayOnly: dayOnly) else { return nil }
         return sentence(time, date: date!, now: now)
     }
 
     /// Always the clock time, for the row tooltip: "Resets today 6:29 am".
-    public func resetsAt(_ date: Date?, now: Date) -> String? {
-        guard let date, let time = clockTime(date, now: now) else { return resets(at: date, now: now) }
+    public func resetsAt(_ date: Date?, now: Date, dayOnly: Bool = false) -> String? {
+        guard !dayOnly, let date, let time = clockTime(date, now: now) else {
+            return resets(at: date, now: now, dayOnly: dayOnly)
+        }
         return sentence(time, date: date, now: now)
     }
 
@@ -51,25 +53,37 @@ public struct TextStyle: Sendable {
         grouped(value)
     }
 
-    private static func grouped(_ value: Double) -> String {
-        let cents = value.isFinite ? (max(value, 0) * 100 + 1e-6).rounded(.down) / 100 : 0
+    /// Whole compute units, rounded down.
+    public static func units(_ value: Double) -> String {
+        grouped(value, digits: 0)
+    }
+
+    /// Says that an amount is worked out from cost data, and how old that data is.
+    public static func estimate(_ asOf: Date, now: Date) -> String {
+        "Estimate · \(age(asOf, now: now))"
+    }
+
+    private static func grouped(_ value: Double, digits: Int = 2) -> String {
+        let scale = pow(10, Double(digits))
+        let rounded = value.isFinite ? (max(value, 0) * scale + 1e-6).rounded(.down) / scale : 0
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.numberStyle = .decimal
         formatter.usesGroupingSeparator = true
         formatter.groupingSeparator = ","
-        formatter.minimumFractionDigits = 2
-        formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: cents)) ?? "0.00"
+        formatter.minimumFractionDigits = digits
+        formatter.maximumFractionDigits = digits
+        return formatter.string(from: NSNumber(value: rounded)) ?? "0"
     }
 
     /// The reset alone, for the row's reset column: "in 1h 48m" when close, else the clock time.
     /// `duration` caps the countdown: a reset is never more than one window away, even when the
-    /// clock last ticked a few seconds before the fetch.
-    public func resetTime(at date: Date?, now: Date, duration: TimeInterval? = nil) -> String? {
+    /// clock last ticked a few seconds before the fetch. `dayOnly` gives the date alone, "Jan 22".
+    public func resetTime(at date: Date?, now: Date, duration: TimeInterval? = nil, dayOnly: Bool = false) -> String? {
         guard let date else { return nil }
         let seconds = date.timeIntervalSince(now)
         if seconds <= 0 { return "Resetting…" }
+        if dayOnly { return TextStyle(timeZone: TimeZone(identifier: "UTC")!).format(date, "MMM d") }
         if seconds < Self.countdown { return "in \(Self.duration(min(seconds, duration ?? seconds)))" }
         return clockTime(date, now: now)
     }

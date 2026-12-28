@@ -19,7 +19,7 @@ After installing a CLI, enable it in Settings and press ⌘R in the popover.
 
 Homebrew installs `wane` for you. From a source checkout, build with `swift build -c release` and copy `.build/release/wane` to `~/.local/bin`.
 
-The app and CLI read the Venice key from the Keychain item with service `wane` and account `venice`.
+The app and CLI read the Venice key from the Keychain item with service `wane` and account `venice`. The Krea login is the item with account `krea`; Disconnect in Settings removes it.
 
 ## Development
 

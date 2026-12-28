@@ -33,6 +33,9 @@ public struct Paths: Sendable {
     var lockDirectory: URL { supportFolder.appendingPathComponent("locks") }
     public var stateFile: URL { supportFolder.appendingPathComponent("state.json") }
     public var accountsFile: URL { supportFolder.appendingPathComponent("accounts.json") }
+    public var creditFile: URL { supportFolder.appendingPathComponent("credit.json") }
+    /// The Anthropic CLI keeps WaneBar's own sign-in here, apart from the default one (SPEC §3.7).
+    var antDirectory: URL { supportFolder.appendingPathComponent("ant", isDirectory: true) }
     /// OpenCode records every folder it runs in as a project in its own database, so all its checks
     /// share this one: a new folder per check would add a row each time (SPEC §3.1).
     var openCodeDirectory: URL { supportFolder.appendingPathComponent("opencode-cwd", isDirectory: true) }
@@ -46,7 +49,7 @@ public struct Paths: Sendable {
         try? files.moveItem(at: old, to: supportFolder)
     }
 
-    /// First launch checks executables only. Venice requires explicit opt-in.
+    /// First launch checks executables only. The rest is opt-in.
     public var availableProviders: Set<Provider> {
         let tools: [Provider: String] = [.claude: "claude", .codex: "codex", .gemini: "agy", .opencode: "opencode"]
         return Set(tools.compactMap { binary($0.value) == nil ? nil : $0.key })
@@ -114,7 +117,7 @@ extension Collection where Element == any UsageProvider {
 /// Takes the provider's cross-process lock, runs `body` with a launched child, and always
 /// terminates the child and releases the lock afterwards. Under the lock, a pause recorded by
 /// another process stops the call, and a tripped guard is recorded before anyone else can start.
-private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, until deadline: DispatchTime,
+func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, until deadline: DispatchTime,
                        _ body: (ChildProcess) async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
     await withLock(provider, paths: paths, until: deadline) {
         let child: ChildProcess
@@ -126,7 +129,7 @@ private func withChild(_ provider: Provider, _ spec: ProcessSpec, paths: Paths, 
     }
 }
 
-private func withLock(_ provider: Provider, paths: Paths, until deadline: DispatchTime,
+func withLock(_ provider: Provider, paths: Paths, until deadline: DispatchTime,
                       _ body: () async -> Result<Reading, FetchError>) async -> Result<Reading, FetchError> {
     guard let lock = await ProviderLock.acquire(provider, in: paths.lockDirectory, until: deadline) else {
         return .failure(.timedOut)
@@ -405,37 +408,11 @@ public struct VeniceProvider: UsageProvider {
         return nil
     }
 
-    /// The one network request WaneBar makes itself (SPEC §1.2): no cookies, no cache, no redirects,
-    /// at most 1 MB read, nothing stored.
     static func get(_ key: String, timeout: TimeInterval,
                     configuration: URLSessionConfiguration = .ephemeral) async -> (Data, Int)? {
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout
-        configuration.urlCache = nil
-        configuration.httpCookieStorage = nil
-        let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: endpoint, timeoutInterval: timeout)
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        guard let (bytes, response) = try? await session.bytes(for: request),
-              let http = response as? HTTPURLResponse else { return nil }
-        var data = Data()
-        do {
-            for try await byte in bytes {
-                data.append(byte)
-                // Too big for a balance: keep the status, drop the body (the parser then says malformed).
-                if data.count > 1 << 20 { return (Data(), http.statusCode) }
-            }
-        } catch { return nil }
-        return (data, http.statusCode)
-    }
-}
-
-/// Answers a redirect with the 3xx itself instead of a second request.
-final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest) async -> URLRequest? {
-        nil
+        return await HTTP.send(request, configuration: configuration).map { ($0, $1.statusCode) }
     }
 }
 
@@ -449,6 +426,8 @@ extension Accounts {
             case .codex: return [CodexProvider(paths: paths)] + accounts.map { CodexProvider(account: $0, paths: paths) }
             case .gemini: return [GeminiProvider(paths: paths)]
             case .opencode: return [OpenCodeProvider(paths: paths)] + accounts.map { OpenCodeProvider(account: $0, paths: paths) }
+            case .anthropic: return [AnthropicProvider(paths: paths)]
+            case .krea: return [KreaProvider(paths: paths)]
             case .venice: return [VeniceProvider(paths: paths)]
             }
         }

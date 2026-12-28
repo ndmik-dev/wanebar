@@ -26,7 +26,7 @@ public struct Pace: Equatable, Sendable {
 extension TextStyle {
     /// The reset as a line of its own ("Resets Sun 6:29 am"), for the CLI and notifications.
     public func subline(_ window: Window, now: Date) -> String {
-        resets(at: window.resetsAt, now: now) ?? "Reset time unknown"
+        resets(at: window.resetsAt, now: now, dayOnly: window.dayOnly == true) ?? "Reset time unknown"
     }
 
     public static func tooltip(_ pace: Pace) -> String? {

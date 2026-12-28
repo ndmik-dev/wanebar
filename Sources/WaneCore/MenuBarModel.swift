@@ -41,6 +41,13 @@ public struct MenuBarModel: Equatable, Sendable {
             }
             return GaugeBar(level: least, stale: least != nil && doubtful)
         }
+        for source in [SourceID.anthropic, .krea] where enabled.contains(source) {
+            guard let reading = states[source]?.lastGood else { continue }
+            let left = reading.tightest.map { TextStyle.percent($0.remaining) } ?? reading.units.map { "\(TextStyle.units($0)) units" }
+            guard let left else { continue }
+            known = true
+            spoken.append("\(source.provider.name) \(left)")
+        }
         // "left" goes after the last known percentage: "Claude 94%, Codex 58%, Gemini 18% left".
         if let index = spoken.lastIndex(where: { $0.hasSuffix("%") }) { spoken[index] += " left" }
         if enabled.contains(.venice), let balance = states[.venice]?.lastGood?.balance {

@@ -79,19 +79,21 @@ final class AppModel {
             needsOnboarding = false
             onboardingDraft = OnboardingDraft(detectedProviders: [.claude, .codex], launchAtLogin: false)
             accounts = Accounts()
+            credit = CreditPlan(usd: 100, day: 1)
             store = SampleData.store()
             now = SampleData.now
         } else {
             let disk = StateStore.standard
             let accounts = Accounts.load(from: paths.accountsFile)
             self.accounts = accounts
+            credit = CreditPlan.load(from: paths.creditFile)
 
             let snapshot = FirstLaunchSnapshot.capture(defaults: defaults, paths: paths, accounts: accounts, sample: false)
             let plan = OnboardingPolicy.evaluate(snapshot: snapshot, allSources: accounts.sources)
             let currentLogin = SMAppService.mainApp.status == .enabled
 
             needsOnboarding = plan.needsOnboarding
-            if !plan.needsOnboarding { OnboardingStorage.markCompleted(defaults: defaults) }
+            if !plan.needsOnboarding { OnboardingStorage.adopt(defaults: defaults) }
             launchAtLogin = currentLogin
             onboardingDraft = OnboardingDraft(detectedProviders: plan.detectedProviders, launchAtLogin: currentLogin)
 
@@ -205,13 +207,18 @@ final class AppModel {
         refresh(.manual, only: Set(accounts.sources(of: provider)))
     }
 
-    func setEnabled(_ source: SourceID, _ on: Bool) {
+    func setEnabled(_ source: SourceID, _ on: Bool, settingsChanged: Bool = false) {
         guard !needsOnboarding else { return }
         if on && store.enabled.isEmpty && notifyRule != .off && !sample { notifier.requestPermission() }
         if on { store.enable(source) } else { store.enabled.remove(source) }
         saveDisabled()
         // Enabling a source must never clear a provider-wide safety pause.
-        if on && !store.paused.contains(source.provider) { refresh(.manual, only: [source]) }
+        guard on, !store.paused.contains(source.provider) else { return }
+        if settingsChanged && !sample {
+            Task { await store.settingsChanged(source) }
+        } else {
+            refresh(.manual, only: [source])
+        }
     }
 
     private func saveDisabled() {
@@ -272,6 +279,52 @@ final class AppModel {
         store.accounts = next
         if !sample { store.setProviders(next.providers(paths: paths)) }
         return true
+    }
+
+    // MARK: Sign-ins of the opt-in providers (SPEC §6.3)
+
+    /// The Anthropic API credit from `credit.json`.
+    private(set) var credit: CreditPlan?
+    /// True while the browser is open for the Krea sign-in.
+    private(set) var connectingKrea = false
+    private(set) var kreaError: String?
+    @ObservationIgnored private var kreaTask: Task<Void, Never>?
+
+    /// Returns a recovery message if the credit cannot be used or saved.
+    func saveCredit(usd: Double, day: Int) -> String? {
+        guard let next = CreditPlan(usd: usd, day: day) else { return "Enter the monthly credit in US dollars." }
+        if !sample {
+            do { try next.save(to: paths.creditFile) } catch {
+                return "Could not save the credit. Check Application Support permissions and try again."
+            }
+        }
+        credit = next
+        setEnabled(.anthropic, true, settingsChanged: true)
+        return nil
+    }
+
+    func connectKrea() {
+        guard !sample, !needsOnboarding, !connectingKrea else { return }
+        connectingKrea = true
+        kreaError = nil
+        kreaTask = Task {
+            let failure = await KreaLogin(paths: paths).connect { url in
+                await MainActor.run { _ = NSWorkspace.shared.open(url) }
+            }
+            connectingKrea = false
+            kreaError = failure?.message
+            if failure == nil { setEnabled(.krea, true, settingsChanged: true) }
+        }
+    }
+
+    func cancelKrea() { kreaTask?.cancel() }
+
+    func disconnectKrea() {
+        guard !sample, !connectingKrea else { return }
+        setEnabled(.krea, false)
+        Task {
+            kreaError = await KreaLogin(paths: paths).disconnect() ? nil : "Could not remove the login from Keychain."
+        }
     }
 
     /// Sample scenes bring their own accounts; nothing is saved.

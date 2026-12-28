@@ -2,7 +2,8 @@
 
 A macOS menu bar app for one person. It shows how much is left of four AI
 coding subscriptions (Claude Code, Codex, Gemini through Antigravity,
-OpenCode Go), when each window resets, and the Venice API balance.
+OpenCode Go), when each window resets, and three optional extras: the monthly
+API credit of a Claude plan, Krea compute units and the Venice API balance.
 
 ## Why
 
@@ -25,10 +26,11 @@ OpenCode Go), when each window resets, and the Venice API balance.
 
 ## Not doing
 
-- No usage history, charts, cost tracking or token counts.
-- No providers beyond the five above.
-- No network calls of its own, except the Venice balance request (Venice
-  has no CLI); no telemetry, no reading credential files.
+- No usage history, charts, cost tracking or token counts. The API credit is one
+  number, what is left this month.
+- No providers beyond the seven above.
+- No network calls of its own, except for the Venice and Krea balances (neither
+  has a CLI); no telemetry, no reading credential files of other tools.
 - No Dock icon, no window that stays open.
 
 ## Platform
