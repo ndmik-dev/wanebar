@@ -383,8 +383,8 @@ at `https://platform.claude.com/settings/organization`.
 
 It is an estimate and is labelled so, with the age of the data: Anthropic
 updates the cost usually within 4 hours, sometimes 24. Cost that the credit
-does not cover is subtracted too. Checked with `ant` 2.24.0 against a local
-server with the documented answers.
+does not cover is subtracted too. Checked with `ant` 2.24.0
+against a live report on 2026-12-29: the estimate matched the Console balance.
 
 ### 3.8 Krea — compute units over MCP
 

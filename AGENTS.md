@@ -33,6 +33,9 @@ it differs from the spec (one-line rows, four glyph bars), the spec wins.
 Tests use swift-testing (`import Testing`). They never start the real CLIs
 and never read the owner's `~/.t3`, `~/.claude` or `~/.codex`.
 
+Sample data, fixtures, docs and plans use made-up amounts. Never copy a number
+or an account type from the owner's machine.
+
 ## Commits
 
 - Commit to `main` after each task. Push to the GitHub repo after

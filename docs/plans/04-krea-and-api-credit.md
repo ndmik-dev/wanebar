@@ -80,5 +80,6 @@ units. They have no bar in the glyph, like Venice.
 ### Task 7 — Review and check
 - [x] **Codex review gate**, `docs/reviews/plan4-gate-1.md`.
 - [x] Verify Krea against a live balance.
-- [ ] Verify a live Anthropic cost report with an organization admin. Individual
-  Console accounts return 404. Successful responses are covered by fixtures.
+- [x] Verify a live Anthropic cost report with an organization admin: on 2026-12-29
+  the estimate matched the balance in Claude Console. Individual Console accounts
+  return 404.
