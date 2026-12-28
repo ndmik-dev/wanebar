@@ -15,12 +15,12 @@ struct OnboardingView: View {
                     .resizable().frame(width: 56, height: 56).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Welcome to WaneBar").font(.title2.weight(.semibold))
-                    Text("Choose what to track in your menu bar.").foregroundStyle(.secondary)
+                    Text("Choose which limits and balances to track.").foregroundStyle(.secondary)
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Providers").font(.headline)
+                    Text("Providers").font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button { model.rescanOnboardingProviders() } label: {
                         Label("Check again", systemImage: "arrow.clockwise")
@@ -37,7 +37,7 @@ struct OnboardingView: View {
                 }
                 .settingsPanel()
                 if !draft.hasDetectedCLIs {
-                    Text("No CLIs found. Install Claude Code, Codex, Antigravity or OpenCode, sign in, then click Check again.")
+                    Text("No CLIs found. Install and sign in to Claude Code, Codex, Antigravity or OpenCode, then click Check again.")
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 4)
@@ -48,7 +48,7 @@ struct OnboardingView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Low limit alerts").fontWeight(.medium)
-                        Text("At 20% and 5% left, then on reset.").font(.callout).foregroundStyle(.secondary)
+                        Text("At 20% and 5% remaining, then on reset.").font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Toggle("Low limit alerts", isOn: $model.onboardingDraft.alertsEnabled)
@@ -98,11 +98,12 @@ struct OnboardingView: View {
         }
         return HStack(spacing: 10) {
             Circle().fill(Palette.dot(provider)).frame(width: 8, height: 8)
+                .opacity(available ? 1 : 0.35).accessibilityHidden(true)
             Text(label).fontWeight(.medium)
             if let note {
                 Text(note).font(.callout).foregroundStyle(.secondary)
             }
-            Spacer()
+            Spacer(minLength: 4)
             if available || draft.selectedProviders.contains(provider) {
                 Toggle(label, isOn: Binding(
                     get: { draft.selectedProviders.contains(provider) },
@@ -113,7 +114,7 @@ struct OnboardingView: View {
                 Text("CLI not found").font(.callout).foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 14).frame(height: 39)
+        .padding(.horizontal, 14).frame(minHeight: 40)
     }
 }
 

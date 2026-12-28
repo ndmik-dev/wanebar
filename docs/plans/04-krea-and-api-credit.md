@@ -79,7 +79,6 @@ units. They have no bar in the glyph, like Venice.
 
 ### Task 7 — Review and check
 - [x] **Codex review gate**, `docs/reviews/plan4-gate-1.md`.
-- [ ] Both sources read live on the owner's Mac. Krea: yes, 2026-12-28.
-  Anthropic: the sign-in works, but the owner's Console account is an individual
-  one and the cost report answers 404. Now shown as `noOrganization`; waits for
-  the owner to set up an organization.
+- [x] Verify Krea against a live balance.
+- [ ] Verify a live Anthropic cost report with an organization admin. Individual
+  Console accounts return 404. Successful responses are covered by fixtures.

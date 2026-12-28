@@ -34,7 +34,7 @@ spec wins.
    CLI is new enough to have it; a post-check pauses Gemini if the answer
    ever reports a turn or tokens (§3.4).
 4. WaneBar writes only inside `~/Library/Application Support/WaneBar/` (`state.json`,
-   `state.json.pauses`, `accounts.json`, `credit.json`, locks, the empty
+   `state.json.pauses`, `accounts.json`, `credit.json`, `krea-renewal.json`, locks, the empty
    `opencode-cwd/`, and `ant/`, which only the Anthropic CLI writes), its own
    `UserDefaults`, its Krea login in the Keychain (§3.8), and the empty per-call working directories of §3.1 under
    `$TMPDIR`, each removed when its call ends or fails to start. (The debug render of
@@ -418,8 +418,12 @@ From the tool's `structuredContent`, or its first text as JSON:
 | `compute_units.plan` | also `planUnits`, when there is a monthly window |
 | `balance_visible == false` | `noWindows` |
 
-Krea does not report when the units renew, so the window has no reset, no pace
-tick and no alerts (§7). No login, or a refused one → `signedOut`; no answer →
+Krea does not report when units renew. An optional day (1–31) in
+`krea-renewal.json` supplies the same UTC cycle as §3.7, including the last
+day of shorter months. A monthly window then has a date-only estimated
+reset, pace tick and alerts (§7). CLI and notifications label the estimate.
+A missing or invalid day means no reset, pace or alerts.
+No login, or a refused one → `signedOut`; no answer →
 `timedOut`; another HTTP status or a tool error → `exited`.
 
 ## 4. Refresh
@@ -538,7 +542,7 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   centred; OpenCode #32ADE6, Anthropic API #C2A182, Krea #E26D9F, Venice
   neutral #8E8E93), name, plan, and a
   "Low" pill when its tightest window is low. Header 18 pt, rows 21 pt high,
-  2 pt apart.
+  2 pt apart. Before the first result, show Waiting or Checking… in the header.
 - A window row is one line on a 286 pt grid: label (38) · bar (flexible)
   · reset day and time (110, right-aligned, 11 pt, §5.2) · percent (40),
   6 pt gaps. Healthy values use the fill above (stronger with Increased Contrast) on a 6 pt track, percent 12 pt medium at 82%.
@@ -550,9 +554,9 @@ the popover out over a light desktop and muddying it over a dark one. As in the 
   medium like a healthy percent, right-aligned), no track; a second "DIEM · Daily allowance" row only when
   DIEM is not 0.
 - Anthropic API: the month row, then "USD · Estimate · 3h old · $72.40".
-  Krea: the month row with the plan's units in the reset column ("5,420 units"),
-  since there is no reset to show; "Extra · On top of the plan · 100" only when
-  other units are left. Without a monthly amount: "Units · Compute units · 9,100".
+  Krea shows "5,400 units" in the reset column until a day is set. With a
+  day, show "≈ Jan 5" there and "Units · Monthly plan · 5,400" below.
+  Show "Extra · Additional units · 250" only when other units are left. Without a monthly amount: "Units · Compute units · 9,100".
 - Motion: bars and numbers ease to new values (snappy 0.3 s, numeric text
   transition); the refresh icon spins while a refresh runs. With Reduce
   Motion none of it moves and the icon dims instead.
@@ -607,7 +611,9 @@ Paused providers have a Resume button. “Add account…” asks for a provider,
 profile folder (hidden folders visible) and label. With multiple accounts, the pencil opens
 the label and home folder for each login. Removing an extra account requires
 confirmation. Krea has Connect…, Cancel while the browser is open, and
-Disconnect. Anthropic API has Set up…: the credit and its renewal day, then three
+Disconnect. Its Monthly renewal day picker saves immediately. Not set clears
+the estimate. Changing it refreshes only Krea with a silent baseline.
+Anthropic API has Set up…: the credit and its renewal day, then three
 steps: the Console organization, the `ant` CLI, the sign-in command. Saving or connecting turns the provider on and asks it again; an
 answer already under way is dropped, and the new one is a baseline (§7). General controls the refresh interval, low limit alerts (20%
 and 5% / 5% only / Off) and launch at login (`SMAppService.mainApp`).

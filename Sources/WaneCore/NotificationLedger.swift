@@ -108,7 +108,7 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
             if let lowest = low.first, !isSettled(id, cycle: cycle, threshold: lowest, pending: pending, now: now) {
                 events.append(NotificationEvent(
                     title: "\(name) at \(TextStyle.percent(window.remaining))",
-                    body: Self.crossingBody(window, now: now, style: style),
+                    body: style.subline(window, now: now, estimated: current.provider == .krea) + ".",
                     keys: low.map { "\(id)/\(cycle)/\($0)" }.filter { fired[$0] == nil }, expires: reset))
             } else if low.isEmpty, let before = beforeByID[id], let oldReset = before.resetsAt, reset > oldReset,
                       window.remaining > before.remaining {
@@ -145,9 +145,5 @@ public struct NotificationLedger: Codable, Sendable, Equatable {
         case .monthly: "monthly"
         case .other: TextStyle.label(kind: .other, duration: window.duration)
         }
-    }
-
-    private static func crossingBody(_ window: Window, now: Date, style: TextStyle) -> String {
-        style.subline(window, now: now) + "."
     }
 }

@@ -32,8 +32,18 @@ enum SampleData {
     static func apply(_ scene: Scene, to model: AppModel) {
         let store = model.store
         model.loadSample(scene == .accounts ? twoCodex : Accounts())
+        let refill = now.addingTimeInterval(8 * 86400)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        model.setKreaRenewal(scene == .normal ? MonthlyRenewal(day: calendar.component(.day, from: refill)) : nil)
         switch scene {
-        case .normal: store.loadSample(states(geminiWeek: 0.64), paused: [])
+        case .normal:
+            var states = states(geminiWeek: 0.64)
+            states[.krea]?.lastGood?.windows = [
+                WaneCore.Window(kind: .monthly, remaining: 0.27, resetsAt: refill,
+                                duration: 31 * 86400, dayOnly: true),
+            ]
+            store.loadSample(states, paused: [])
         case .low: store.loadSample(states(geminiWeek: 0.18), paused: [])
         case .staleAndError:
             var states = states(geminiWeek: 0.18)
@@ -87,7 +97,7 @@ enum SampleData {
             ], balance: Balance(usd: 72.40, diem: 0, asOf: now.addingTimeInterval(-3 * 3600)), fetchedAt: now.addingTimeInterval(-120))),
             .krea: ProviderState(lastGood: Reading(provider: .krea, plan: "Individual Pro", windows: [
                 WaneCore.Window(kind: .monthly, remaining: 0.27, resetsAt: nil, duration: nil),
-            ], units: 5_520, planUnits: 5_420, fetchedAt: now.addingTimeInterval(-120))),
+            ], units: 5_650, planUnits: 5_400, fetchedAt: now.addingTimeInterval(-120))),
             .venice: ProviderState(lastGood: Reading(provider: .venice, plan: nil, windows: [],
                                                      balance: Balance(usd: 25, diem: 0), fetchedAt: now.addingTimeInterval(-120))),
         ]

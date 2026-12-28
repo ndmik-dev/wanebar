@@ -13,8 +13,37 @@ public struct CreditPlan: Codable, Sendable, Equatable {
         self.day = day
     }
 
-    /// The cycle `now` falls in, from midnight UTC of one renewal day to the next.
     public func cycle(at now: Date) -> DateInterval {
+        MonthlyRenewal.cycle(day: day, at: now)
+    }
+}
+
+public struct MonthlyRenewal: Sendable, Equatable {
+    public let day: Int
+
+    public init?(day: Int) {
+        guard (1...31).contains(day) else { return nil }
+        self.day = day
+    }
+
+    public static func load(from url: URL) -> Self? {
+        guard let data = try? Data(contentsOf: url),
+              let day = try? JSONDecoder().decode(Int.self, from: data) else { return nil }
+        return Self(day: day)
+    }
+
+    public func save(to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(day).write(to: url, options: .atomic)
+    }
+
+    public static func clear(at url: URL) throws {
+        do { try FileManager.default.removeItem(at: url) }
+        catch CocoaError.fileNoSuchFile {}
+    }
+
+    /// The cycle `now` falls in, from midnight UTC of one renewal day to the next.
+    static func cycle(day: Int, at now: Date) -> DateInterval {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let month = calendar.date(from: calendar.dateComponents([.year, .month], from: now))!
@@ -27,7 +56,9 @@ public struct CreditPlan: Codable, Sendable, Equatable {
         // Before this month's renewal the cycle began last month; index 0 is always in the past.
         return DateInterval(start: renewals[next - 1], end: renewals[next])
     }
+}
 
+extension CreditPlan {
     public static func load(from url: URL) -> CreditPlan? {
         guard let data = try? Data(contentsOf: url),
               let saved = try? JSONDecoder().decode(CreditPlan.self, from: data) else { return nil }

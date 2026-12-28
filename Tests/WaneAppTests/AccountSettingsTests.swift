@@ -5,6 +5,18 @@ import WaneCore
 
 @MainActor
 struct AccountSettingsTests {
+    @Test func kreaRenewalIsOptionalAndIndependentOfCredit() {
+        let model = AppModel(sample: true)
+        let credit = model.credit
+        model.setEnabled(.krea, false)
+        model.setKreaRenewal(MonthlyRenewal(day: 31))
+        #expect(model.kreaRenewal?.day == 31)
+        model.setKreaRenewal(nil)
+        #expect(model.kreaRenewal == nil)
+        #expect(model.credit == credit)
+        #expect(!model.store.enabled.contains(.krea))
+    }
+
     @Test func addingAnAccountDoesNotResumeAPausedProvider() throws {
         let model = AppModel(sample: true)
         model.store.loadSample([:], paused: [.claude])

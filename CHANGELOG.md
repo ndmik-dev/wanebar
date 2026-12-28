@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+## [0.4.0](https://github.com/ndmik-dev/wanebar/releases/tag/v0.4.0) · 2026-12-28
+
 - See what is left of your Claude plan's monthly API credit, estimated from Anthropic's cost report.
-- Track Krea compute units. Connect in Settings with your browser.
+- Track Krea compute units. Set the monthly renewal day to see the estimated refill date, pace and low alerts.
+- See first-check status in each card header and manage additional logins in a redesigned account sheet.
 
 ## [0.3.2](https://github.com/ndmik-dev/wanebar/releases/tag/v0.3.2) · 2026-12-25
 

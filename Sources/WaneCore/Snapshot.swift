@@ -37,7 +37,7 @@ public struct Snapshot: Codable, Sendable, Equatable {
             let name = accounts.name(source)
             if let reading = readings.first(where: { $0.source == source }) {
                 for window in reading.windows {
-                    let detail = style.subline(window, now: now)
+                    let detail = style.subline(window, now: now, estimated: reading.provider == .krea)
                     rows.append([name, TextStyle.label(kind: window.kind, duration: window.duration),
                                  TextStyle.percent(window.remaining), detail.prefix(1).lowercased() + detail.dropFirst()])
                 }

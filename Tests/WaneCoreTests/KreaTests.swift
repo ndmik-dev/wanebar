@@ -121,6 +121,41 @@ private func balance(_ object: Any) -> Result<Reading, FetchError> {
         KreaProvider(paths: home.paths, security: security, timeout: 10, now: { noon }, send: { await krea.answer($0) })
     }
 
+    @Test func optionalRenewal() async throws {
+        let home = try FakeHome()
+        let url = home.paths.kreaRenewalFile
+        let source = provider(home, try fakeSecurity(home), try FakeKrea())
+        #expect(await source.keychain.save(fresh, until: .now() + 5))
+        #expect(MonthlyRenewal(day: 0) == nil)
+        #expect(MonthlyRenewal(day: 32) == nil)
+        let renewal = try #require(MonthlyRenewal(day: 31))
+        try renewal.save(to: url)
+        #expect(MonthlyRenewal.load(from: url) == renewal)
+        let reading = try await source.fetch().get()
+        let window = try #require(reading.windows.first)
+        #expect(window.dayOnly == true)
+        #expect(Snapshot(readings: [reading]).lines(style: TextStyle(), now: noon).first?.contains("estimated reset Jan 31") == true)
+        #expect(window.resetsAt == ISO8601DateFormatter().date(from: "2027-01-31T00:00:00Z"))
+        #expect(window.duration == TimeInterval(31 * 86400))
+        #expect(Pace.shown(for: window, now: noon).even != nil)
+        var ledger = NotificationLedger()
+        var current = reading
+        for threshold in [0.20, 0.05] {
+            current.windows[0].remaining = threshold
+            let events = ledger.events(previous: reading, current: current, thresholds: [0.20, 0.05], now: noon, style: TextStyle())
+            #expect(events.count == 1)
+            let event = try #require(events.first)
+            #expect(event.body == "Estimated reset Jan 31.")
+            ledger.record(event, at: noon)
+        }
+        try MonthlyRenewal.clear(at: url)
+        let cleared = try await source.fetch().get()
+        #expect(cleared.windows.first?.resetsAt == nil)
+        #expect(cleared.planUnits == reading.planUnits)
+        try Data("32".utf8).write(to: url)
+        #expect(MonthlyRenewal.load(from: url) == nil)
+    }
+
     @Test func notConnectedAsksNothing() async throws {
         let home = try FakeHome()
         let krea = try FakeKrea()

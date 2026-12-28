@@ -18,9 +18,9 @@
   <a href="#install">Install</a> · <a href="#accounts">Accounts</a> · <a href="#cli">CLI</a> · <a href="https://ndmik.dev/apps/wanebar/">Website</a>
 </p>
 
-**Is anything running low?** The menu bar has one bar per provider, showing its tightest limit.
+**Is anything running low?** The four bars show the tightest limits for Claude Code, Codex, Gemini and OpenCode Go. Open WaneBar to see optional [Anthropic API credit](#anthropic-api-credit), [Krea units](#krea-compute-units) and [Venice balance](#venice-balance).
 
-**Will it last until reset?** Click for a bar per limit window, with its exact reset time.
+**Will it last until reset?** Click to see each limit and its reset time when available.
 The tick on a bar marks an even pace. If the fill falls short of it, you’re on track to run out early.
 
 Optional alerts tell you when you hit **20%** or **5%** left and when that limit resets.
@@ -78,7 +78,9 @@ Anthropic reports your API cost, not the balance, so WaneBar shows an estimate a
 
 ### Krea compute units
 
-Choose **Settings → Krea → Connect…** and sign in with your browser. WaneBar keeps this login in your Keychain and only reads the balance. Krea doesn’t report when units renew, so there is no reset date or low alert.
+Choose **Settings → Krea → Connect…** and sign in with your browser. WaneBar keeps this login in your Keychain and only reads the balance. Krea doesn’t report when units renew.
+
+Choose **Monthly renewal day** to see an estimated refill date, a pace tick and low alerts if enabled. WaneBar uses the last day of shorter months. Choose **Not set** to track units alone.
 
 ### Venice balance
 

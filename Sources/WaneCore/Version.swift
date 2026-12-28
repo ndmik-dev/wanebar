@@ -1,3 +1,3 @@
 public enum Wane {
-    public static let version = "0.3.2"
+    public static let version = "0.4.0"
 }

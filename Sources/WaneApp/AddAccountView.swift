@@ -11,36 +11,46 @@ struct AddAccountView: View {
     @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Add account").font(.title2.weight(.semibold))
-            Picker("Provider", selection: $provider) {
-                ForEach(Accounts.extraProviders, id: \.self) { item in
-                    Text(item.name).tag(item)
-                }
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Add account").font(.title2.weight(.semibold))
+                Text("Track another login without switching accounts.").foregroundStyle(.secondary)
             }
-            .pickerStyle(.segmented).labelsHidden()
+            HStack {
+                Text("Provider")
+                Spacer()
+                Picker("Provider", selection: $provider) {
+                    ForEach(Accounts.extraProviders, id: \.self) { item in
+                        Text(item.name).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+            .padding(.horizontal, 14).frame(height: 44).settingsPanel()
             .onChange(of: provider) {
                 folder = nil
                 problem = nil
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Account folder").font(.headline)
-                Text(instruction).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Account folder").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 4)
                 HStack {
-                    Image(systemName: "folder").foregroundStyle(.secondary)
+                    Image(systemName: "folder").foregroundStyle(.secondary).accessibilityHidden(true)
                     Text(folder?.lastPathComponent ?? "No folder selected")
                         .lineLimit(1).truncationMode(.middle).privacySensitive()
                         .help(folder?.path ?? "")
                     Spacer()
-                    Button("Choose…", action: chooseFolder)
+                    Button("Choose…", action: chooseFolder).controlSize(.small)
+                        .accessibilityLabel("Choose account folder")
                 }
+                .padding(.horizontal, 14).frame(height: 44).settingsPanel()
+                Text(instruction).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Label").font(.headline)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Account label").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 4)
                 TextField("Work or Personal", text: $label)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.roundedBorder).accessibilityLabel("Account label")
                     .onChange(of: label) { problem = nil }
             }
             if let problem {
@@ -59,7 +69,7 @@ struct AddAccountView: View {
                 .disabled(folder == nil || label.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(22).frame(width: 390)
+        .padding(20).frame(width: 440)
     }
 
     private var instruction: String {

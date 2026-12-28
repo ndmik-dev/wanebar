@@ -33,6 +33,7 @@ public struct Paths: Sendable {
     var lockDirectory: URL { supportFolder.appendingPathComponent("locks") }
     public var stateFile: URL { supportFolder.appendingPathComponent("state.json") }
     public var accountsFile: URL { supportFolder.appendingPathComponent("accounts.json") }
+    public var kreaRenewalFile: URL { supportFolder.appendingPathComponent("krea-renewal.json") }
     public var creditFile: URL { supportFolder.appendingPathComponent("credit.json") }
     /// The Anthropic CLI keeps WaneBar's own sign-in here, apart from the default one (SPEC §3.7).
     var antDirectory: URL { supportFolder.appendingPathComponent("ant", isDirectory: true) }

@@ -21,6 +21,8 @@ Homebrew installs `wane` for you. From a source checkout, build with `swift buil
 
 The app and CLI read the Venice key from the Keychain item with service `wane` and account `venice`. The Krea login is the item with account `krea`; Disconnect in Settings removes it.
 
+Under **Settings → Krea**, choose **Monthly renewal day** if you know when your plan refills. WaneBar saves the day in `krea-renewal.json` and estimates each cycle from midnight UTC. **Not set** clears the day.
+
 ## Development
 
 ```sh

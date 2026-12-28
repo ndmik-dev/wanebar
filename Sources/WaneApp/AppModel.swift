@@ -87,6 +87,7 @@ final class AppModel {
             let accounts = Accounts.load(from: paths.accountsFile)
             self.accounts = accounts
             credit = CreditPlan.load(from: paths.creditFile)
+            kreaRenewal = MonthlyRenewal.load(from: paths.kreaRenewalFile)
 
             let snapshot = FirstLaunchSnapshot.capture(defaults: defaults, paths: paths, accounts: accounts, sample: false)
             let plan = OnboardingPolicy.evaluate(snapshot: snapshot, allSources: accounts.sources)
@@ -301,6 +302,26 @@ final class AppModel {
         credit = next
         setEnabled(.anthropic, true, settingsChanged: true)
         return nil
+    }
+
+    private(set) var kreaRenewal: MonthlyRenewal?
+    private(set) var renewalError: String?
+
+    func setKreaRenewal(_ renewal: MonthlyRenewal?) {
+        if !sample {
+            do {
+                if let renewal { try renewal.save(to: paths.kreaRenewalFile) }
+                else { try MonthlyRenewal.clear(at: paths.kreaRenewalFile) }
+            } catch {
+                renewalError = "Could not save the renewal day. Check Application Support permissions."
+                return
+            }
+        }
+        renewalError = nil
+        kreaRenewal = renewal
+        if !sample && store.enabled.contains(.krea) {
+            Task { await store.settingsChanged(.krea) }
+        }
     }
 
     func connectKrea() {

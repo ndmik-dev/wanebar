@@ -174,7 +174,7 @@ public enum KreaParser {
     }
 
     /// The `get_balance` answer: only `plan.{name, monthly_compute_units}` and `compute_units.{total, plan}`.
-    static func balance(_ reply: [String: Any], now: Date) -> Result<Reading, FetchError> {
+    static func balance(_ reply: [String: Any], now: Date, renewal: MonthlyRenewal? = nil) -> Result<Reading, FetchError> {
         guard let result = reply["result"] as? [String: Any], result["isError"] as? Bool != true else { return .failure(.exited) }
         let text = (result["content"] as? [[String: Any]])?.lazy.compactMap { $0["text"] as? String }.first
         guard let body = result["structuredContent"] as? [String: Any] ?? text.flatMap({ JSON.object(Data($0.utf8)) }) else {
@@ -188,8 +188,9 @@ public enum KreaParser {
         let plan = body["plan"] as? [String: Any]
         var windows: [Window] = [], planUnits: Double?
         if let monthly = amount(plan?["monthly_compute_units"]), monthly > 0, let left = amount(units?["plan"]), left <= total {
-            // Krea does not say when the units renew, so there is no reset and no pace.
-            windows = [Window(kind: .monthly, remaining: Window.remaining(fraction: left / monthly), resetsAt: nil, duration: nil)]
+            let cycle = renewal.map { MonthlyRenewal.cycle(day: $0.day, at: now) }
+            windows = [Window(kind: .monthly, remaining: Window.remaining(fraction: left / monthly),
+                              resetsAt: cycle?.end, duration: cycle?.duration, dayOnly: cycle == nil ? nil : true)]
             planUnits = left
         }
         return .success(Reading(provider: .krea, plan: capitalised(plan?["name"] as? String), windows: windows,
@@ -288,7 +289,8 @@ public struct KreaProvider: UsageProvider {
         let call: [String: Any] = ["id": 2, "method": "tools/call",
                                    "params": ["name": "get_balance", "arguments": [String: Any]()] as [String: Any]]
         return await post(call).flatMap { body in
-            KreaParser.reply(body, id: 2).map { KreaParser.balance($0, now: now()) } ?? .failure(.malformed)
+            guard let reply = KreaParser.reply(body, id: 2) else { return .failure(.malformed) }
+            return KreaParser.balance(reply, now: now(), renewal: MonthlyRenewal.load(from: paths.kreaRenewalFile))
         }
     }
 

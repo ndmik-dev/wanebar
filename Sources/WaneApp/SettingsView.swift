@@ -18,6 +18,9 @@ struct SettingsView: View {
                     ForEach(model.accounts.sources, id: \.self) { source in
                         if source != .claude { Divider().padding(.leading, 34) }
                         sourceRow(source)
+                        if source == .krea, model.store.enabled.contains(source) {
+                            renewalRow
+                        }
                     }
                     Divider().padding(.leading, 34)
                     Button { adding = true } label: {
@@ -112,6 +115,29 @@ struct SettingsView: View {
         }
     }
 
+    private var renewalRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Monthly renewal day").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Picker("Krea renewal day", selection: Binding(
+                    get: { model.kreaRenewal?.day ?? 0 },
+                    set: { model.setKreaRenewal(MonthlyRenewal(day: $0)) }
+                )) {
+                    Text("Not set").tag(0)
+                    Divider()
+                    ForEach(1...31, id: \.self) { Text("\($0)").tag($0) }
+                }
+                .labelsHidden().controlSize(.small).frame(width: 92)
+                .help("Set the monthly refill day to estimate the reset date and enable pace and low alerts.")
+            }
+            if let error = model.renewalError {
+                Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.leading, 34).padding(.trailing, 14).padding(.bottom, 10)
+    }
+
     private func sourceRow(_ source: SourceID) -> some View {
         let name = model.accounts.name(source)
         let state = model.store.states[source]
@@ -120,7 +146,7 @@ struct SettingsView: View {
         let plan = state?.lastGood?.plan
         return HStack(spacing: 12) {
             Circle().fill(Palette.dot(source.provider)).frame(width: 8, height: 8)
-                .opacity(enabled ? 1 : 0.35)
+                .opacity(enabled ? 1 : 0.35).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
                     Text(name).fontWeight(.medium).lineLimit(1).layoutPriority(1)
@@ -128,11 +154,15 @@ struct SettingsView: View {
                         Text(plan).foregroundStyle(.secondary).font(.callout).lineLimit(1)
                     }
                 }
+                if enabled, source == .anthropic, state?.error == nil, let credit = model.credit {
+                    Text("\(TextStyle.money(credit.usd)) monthly · day \(credit.day)")
+                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                }
                 if enabled, let error = state?.error {
                     Text(message(error, source.provider)).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if source == .krea, let note = model.connectingKrea ? "Finish signing in in your browser." : model.kreaError {
+                if source == .krea, let note = model.connectingKrea ? "Continue in your browser." : model.kreaError {
                     Text(note).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -166,7 +196,7 @@ struct SettingsView: View {
     private func message(_ error: FetchError, _ provider: Provider) -> String {
         switch (provider, error) {
         case (.krea, .signedOut): "Not connected."
-        case (.anthropic, .signedOut): "Signed out. Edit has the command."
+        case (.anthropic, .signedOut): "Signed out. Edit to reconnect."
         case (.anthropic, .notConfigured): "Monthly credit not set."
         default: error.message(for: provider)
         }
@@ -182,7 +212,9 @@ struct SettingsView: View {
         case .krea:
             Button("Connect…") { model.connectKrea() }.controlSize(.small)
         case .anthropic:
-            Button(model.credit == nil ? "Set up…" : "Edit…") { settingCredit = true }.controlSize(.small)
+            Button(model.credit == nil ? "Set up…" : "Edit…") { settingCredit = true }
+                .controlSize(.small)
+                .accessibilityLabel(model.credit == nil ? "Set up Anthropic API credit" : "Edit Anthropic API credit")
         default:
             EmptyView()
         }
@@ -192,6 +224,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(account == nil ? "Default \(source.provider.name) account" : "\(source.provider.name) account").font(.headline)
             TextField("Account label", text: $draft).textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Account label")
+                .onChange(of: draft) { labelError = nil }
                 .onSubmit { save(source) }
             Text(account?.home ?? defaultFolder(source.provider)).font(.caption.monospaced()).foregroundStyle(.secondary)
                 .privacySensitive().textSelection(.enabled).lineLimit(3).truncationMode(.middle)
@@ -203,6 +237,7 @@ struct SettingsView: View {
                 Spacer()
                 Button("Cancel") { editing = nil }.keyboardShortcut(.cancelAction)
                 Button("Save") { save(source) }.keyboardShortcut(.defaultAction)
+                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(16).frame(width: 300)

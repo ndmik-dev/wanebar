@@ -21,18 +21,18 @@ struct CreditView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Anthropic API credit").font(.title2.weight(.semibold))
-                Text("Estimated balance based on delayed API cost reports.").foregroundStyle(.secondary)
+                Text("Estimates use cost reports that can lag by hours.").foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Your credit").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text("Monthly credit").font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Link("View billing…", destination: URL(string: "https://platform.claude.com/spending/billing")!).font(.callout)
                 }
                 .padding(.horizontal, 4)
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Monthly amount")
+                        Text("Amount")
                         Spacer()
                         TextField("Monthly credit in US dollars", value: $usd, format: .currency(code: "USD"))
                             .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 96)
@@ -52,7 +52,7 @@ struct CreditView: View {
                 .settingsPanel()
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Connect").font(.headline).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+                Text("Connection").font(.headline).padding(.leading, 4).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     step(1, "Check your organization", "Use the one with your credit.") {
                         Button("Open Console…") { NSWorkspace.shared.open(AnthropicProvider.organizationPage) }
@@ -64,7 +64,7 @@ struct CreditView: View {
                         }
                     }
                     Divider().padding(.leading, 42)
-                    step(3, "Sign in from Terminal", "Use an organization admin account.") {
+                    step(3, "Sign in from Terminal", "Sign in as an organization admin.") {
                         Button(copied ? "Copied" : "Copy command") {
                             NSPasteboard.general.clearContents()
                             copied = NSPasteboard.general.setString(AnthropicProvider.signInCommand, forType: .string)
@@ -94,7 +94,8 @@ struct CreditView: View {
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(22).frame(width: 440)
+        .padding(20).frame(width: 440)
+        .onChange(of: usd) { problem = nil }
     }
 
     private func step(_ number: Int, _ title: String, _ note: String, @ViewBuilder action: () -> some View) -> some View {

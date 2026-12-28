@@ -212,6 +212,7 @@ struct ProviderBlock: View {
     private var provider: Provider { source.provider }
     private var state: ProviderState { model.store.states[source] ?? ProviderState() }
     private var stale: Bool { model.store.isStale(source, at: model.now) }
+    private var waiting: Bool { state.lastGood == nil && state.error == nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -225,11 +226,17 @@ struct ProviderBlock: View {
                     Text(plan).font(.system(size: 11)).foregroundStyle(Palette.secondary(scheme))
                 }
                 Spacer(minLength: 2)
-                tag.layoutPriority(1)
+                if waiting {
+                    Text(model.store.refreshing.contains(source) ? "Checking…" : "Waiting")
+                        .font(.system(size: 11)).foregroundStyle(Palette.secondary(scheme))
+                        .layoutPriority(1)
+                } else {
+                    tag.layoutPriority(1)
+                }
             }
             .lineLimit(1)
             .frame(height: 18)
-            .padding(.bottom, 4)
+            .padding(.bottom, waiting ? 0 : 4)
 
             if let reading = state.lastGood {
                 VStack(spacing: 2) {
@@ -243,8 +250,11 @@ struct ProviderBlock: View {
                             ValueRow(label: "DIEM", caption: "Daily allowance", value: TextStyle.diem(balance.diem))
                         }
                     }
+                    if let units = reading.planUnits, reading.windows.first?.resetsAt != nil {
+                        ValueRow(label: "Units", caption: "Monthly plan", value: TextStyle.units(units))
+                    }
                     if let extra = reading.extraUnits {
-                        ValueRow(label: "Extra", caption: "On top of the plan", value: TextStyle.units(extra))
+                        ValueRow(label: "Extra", caption: "Additional units", value: TextStyle.units(extra))
                     } else if reading.planUnits == nil, let units = reading.units {
                         ValueRow(label: "Units", caption: "Compute units", value: TextStyle.units(units))
                     }
@@ -253,9 +263,6 @@ struct ProviderBlock: View {
             }
             if let error = state.error {
                 errorLine(error)
-            } else if state.lastGood == nil {
-                Text(model.store.refreshing.contains(source) ? "Asking \(provider.cliName)…" : "Waiting for the first reading.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.secondary(scheme))
             }
         }
         .padding(.horizontal, 11).padding(.vertical, 8)
@@ -387,7 +394,7 @@ struct WindowRow: View {
     let window: WaneCore.Window
     let now: Date
     let stale: Bool
-    /// Stands in the reset column when the source has an amount but no reset time (Krea).
+    /// Krea uses this column for units until a renewal day is set.
     var amount: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -403,13 +410,12 @@ struct WindowRow: View {
                 .font(.system(size: 11.5)).foregroundStyle(Palette.secondary(scheme))
                 .frame(width: RowGrid.label, alignment: .leading)
             bar
-            Text(TextStyle().resetTime(at: window.resetsAt, now: now, duration: window.duration,
-                                       dayOnly: window.dayOnly == true) ?? amount ?? "—")
+            Text(resetLabel)
                 .font(.system(size: 11)).monospacedDigit()
                 .foregroundStyle(contrast == .increased ? Palette.text(scheme) : Palette.secondary(scheme))
                 .lineLimit(1)
                 .frame(width: RowGrid.reset, alignment: .trailing)
-                .help(TextStyle().resetsAt(window.resetsAt, now: now, dayOnly: window.dayOnly == true) ?? "Reset time unknown")
+                .help(resetDescription)
             percent
         }
         .frame(height: RowGrid.height)
@@ -418,9 +424,20 @@ struct WindowRow: View {
         .accessibilityValue(accessibleValue)
     }
 
+    private var resetLabel: String {
+        guard let date = TextStyle().resetTime(at: window.resetsAt, now: now, duration: window.duration,
+                                              dayOnly: window.dayOnly == true) else { return amount ?? "—" }
+        return amount != nil && (window.resetsAt ?? now) > now ? "≈ " + date : date
+    }
+
+    private var resetDescription: String {
+        if amount != nil, window.resetsAt == nil { return "Set the renewal day in Settings to estimate the reset date." }
+        if amount != nil { return TextStyle().subline(window, now: now, estimated: true) }
+        return TextStyle().resetsAt(window.resetsAt, now: now, dayOnly: window.dayOnly == true) ?? "Reset time unknown"
+    }
+
     private var accessibleValue: String {
-        let reset = TextStyle().resetsAt(window.resetsAt, now: now, dayOnly: window.dayOnly == true) ?? "Reset time unknown"
-        return [TextStyle.percent(window.remaining) + " remaining", amount, reset, TextStyle.tooltip(pace)]
+        [TextStyle.percent(window.remaining) + " remaining", amount, resetDescription, TextStyle.tooltip(pace)]
             .compactMap { $0 }.joined(separator: ". ")
     }
 
